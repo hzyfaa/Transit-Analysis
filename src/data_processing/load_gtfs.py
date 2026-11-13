@@ -12,7 +12,8 @@ def load_gtfs_file(filename, data_dir=DATA_DIR):
     """Load a GTFS text file into a DataFrame."""
     filepath = Path(data_dir) / filename
 
-    if not filepath.exists():
+    # checks if path points to file
+    if not filepath.is_file():
         raise FileNotFoundError(f"GTFS FILE NOT FOUND: {filepath}")
 
     # read col names without loading rows
