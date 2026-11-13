@@ -1,4 +1,10 @@
-from pathlib import Path
+"""
+Loads GTFS text files into Pandas DataFrames.
+
+Provides functions for reading individual files and
+loading the required files from a dataset directory.
+"""
+
 import pandas as pd
 
 if "__file__" in globals():

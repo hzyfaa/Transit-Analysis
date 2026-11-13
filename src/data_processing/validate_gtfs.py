@@ -1,3 +1,10 @@
+"""
+Validates GTFS data before processing.
+
+Checks missing identifiers, invalid references,
+duplicate records, and stop sequence consistency.
+"""
+
 import pandas as pd
 
 def validate_required_columns(df, table_name, required_cols):
