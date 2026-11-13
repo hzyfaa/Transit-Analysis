@@ -33,35 +33,44 @@ def validate_data(df):
     if duplicate_ids > 0:
         print(f"Found {duplicate_ids} duplicate rows.")
 
+    # Check for duplicate keys
+    if isinstance(df_id, list):
+        duplicate_keys = df.duplicated(subset=df_id).sum()
+    else:
+        duplicate_keys = df.duplicated(subset=[df_id]).sum()
+
+    if duplicate_keys > 0:
+        print(f"Found {duplicate_keys} duplicate ids.")
+
     return df
 
-def compare_data(df1, df2, key_columns):
+def check_foreign_key(parent_df, child_df, parent_key, child_key):
     """
     Compare two DataFrames based on specified key columns for unique rows and differences.
 
     Parameters:
-    - df1: First DataFrame to compare.
-    - df2: Second DataFrame to compare.
-    - key_columns: List of column names to use as keys for comparison.
-
+    - parent_df: Parent DataFrame.
+    - child_df: Child DataFrame.
+    - parent_key: Column name in parent_df to use as key.
+    - child_key: Column name in child_df to use as key.
     """
     if (
-        not isinstance(key_columns, list)
-        or not key_columns
-        or not set(key_columns).issubset(df1.columns)
-        or not set(key_columns).issubset(df2.columns)
+        not isinstance(parent_key, str)
+        or not isinstance(child_key, str)
+        or parent_key not in parent_df.columns
+        or child_key not in child_df.columns
     ):
-        raise ValueError("Invalid or missing key_columns.")
+        raise ValueError("Invalid or missing key columns.")
 
-    set1 = set(df1[key_columns].itertuples(index=False, name=None))
-    set2 = set(df2[key_columns].itertuples(index=False, name=None))
-    only_in_df1 = set1 - set2
-    only_in_df2 = set2 - set1
-    if len(only_in_df1) > 0 or len(only_in_df2) > 0:
-        print(f"Rows only in df1: {(only_in_df1)}")
-        print(f"Rows only in df2: {(only_in_df2)}")
+    parent_ids = parent_df[parent_key].dropna().unique()
+    child_ids = child_df[child_key].dropna().unique()
+    missing_ids = child_ids[~pd.Series(child_ids).isin(parent_ids)]
+
+    if len(missing_ids) > 0:
+        print(f"Found {len(missing_ids)} invalid references in {child_key}:")
+        print(missing_ids[:10])
     else:
-        print("No differences found")
+        print(f"All {child_key} references are valid.")
 
 
 if __name__ == "__main__":
@@ -78,7 +87,17 @@ if __name__ == "__main__":
 
     dfs = {f.replace(".txt", ""): load_gtfs_file(f) for f in files}
 
-    dfs = {name: validate_data(df) for name, df in dfs.items()}
+    df_ids = {
+        "routes": "route_id",
+        "trips": "trip_id",
+        "stops": "stop_id",
+        "stop_times": ["trip_id", "stop_sequence"],
+        "shapes": ["shape_id", "shape_pt_sequence"],
+        "calendar": "service_id",
+        "calendar_dates": ["service_id", "date"],
+        }
+
+    dfs = {name: validate_data(df, df_ids[name]) for name, df in dfs.items()}
 
     for name, df in dfs.items():
         print(f"\n--- {name} ---")
@@ -88,14 +107,17 @@ if __name__ == "__main__":
 
     print("\nLoaded tables:", list(dfs.keys()))
 
-    comparisons = [
-        ("routes", "trips", ["route_id"]),
-        ("trips", "stop_times", ["trip_id"]),
-        ("stops", "stop_times", ["stop_id"]),
-        ("trips", "shapes", ["shape_id"]),
-        ("calendar", "calendar_dates", ["service_id"]),
-        ("trips", "calendar", ["service_id"]),
+    foreign_key_check = [
+        ("routes", "trips", "route_id", "route_id"),
+        ("trips", "stop_times", "trip_id", "trip_id"),
+        ("stops", "stop_times", "stop_id", "stop_id"),
+        ("shapes", "trips", "shape_id", "shape_id"),
     ]
+ 
+    for name1, name2, key1, key2 in foreign_key_check:
+        check_foreign_key(dfs[name1], dfs[name2], parent_key=key1, child_key=key2)
 
-    for name1, name2, keys in comparisons:
-        compare_data(dfs[name1], dfs[name2], key_columns=keys)
+    service_ids = pd.concat([
+        dfs["calendar"]["service_id"], 
+        dfs["calendar_dates"]["service_id"]
+    ]).dropna().unique()
