@@ -1,4 +1,3 @@
-
 from pathlib import Path
 import pandas as pd
 
@@ -9,14 +8,26 @@ else:
 
 DATA_DIR = PROJECT_ROOT / "data" / "raw" / "CT_GTFS"
 
-def load_gtfs_file(filename):
+def load_gtfs_file(filename, data_dir=DATA_DIR):
     """Load a GTFS text file into a DataFrame."""
-    filepath = DATA_DIR / filename
+    filepath = Path(data_dir) / filename
 
-    if not filepath.exists():
-        raise FileNotFoundError(filepath)
+    # checks if path points to file
+    if not filepath.is_file():
+        raise FileNotFoundError(f"GTFS FILE NOT FOUND: {filepath}")
 
-    return pd.read_csv(filepath)
+    # read col names without loading rows
+    cols = pd.read_csv(filepath, nrows=0).columns
+
+    # identifiers retain original text values
+    identifiers = {}
+
+    for col in cols:
+        if col.endswith("_id") or col == "parent_station":
+            identifiers[col] = "string"
+
+    # missing values represented as empty string
+    return pd.read_csv(filepath, dtype=identifiers, na_values="", keep_default_na=False)
 
 
 def inspect_dataset():
@@ -36,6 +47,7 @@ def inspect_dataset():
         print(f"\n--- {filename} ---")
         print(f"Shape: {df.shape}")
         print(f"Columns: {list(df.columns)}")
+        print(f"Column types:\n{df.dtypes}")
         print(f"Missing values: {df.isna().sum().sum()}")
 
 
