@@ -9,7 +9,7 @@ def validate_required_columns(df, table_name, required_cols):
             f"{table_name}: requires {names}. "
         )
 
-def validate_data(df):
+def validate_data(df, df_id):
     """
     Validate a DataFrame for missing values, drops na columns, checks for duplicates.
 
