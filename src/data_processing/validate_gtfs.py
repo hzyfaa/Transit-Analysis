@@ -16,6 +16,29 @@ def validate_required_columns(df, table_name, required_cols):
             f"{table_name}: requires {names}. "
         )
 
+def validate_required_values(df, table_name, required_cols):
+    # check if requested columns exist
+    validate_required_columns(df, table_name, required_cols)
+
+    missing_counts = {}
+
+    # detect null values, empty strings, and strings with whitespace only
+    for col in required_cols:
+        values = df[col]
+        blank = values.astype("string").str.strip().eq("").fillna(False)
+        missing = values.isna() | blank
+        count = int(missing.sum())
+
+        if count > 0: missing_counts[col] = count
+
+    # report missing entries and each count
+    if missing_counts:
+        details = ', '.join(
+            f"{col} ({count})"
+            for col, count in missing_counts.items()
+        )
+        raise ValueError(f"{table_name}: missing {details}")
+
 def validate_data(df, df_id):
     """
     Validate a DataFrame for missing values, drops na columns, checks for duplicates.
