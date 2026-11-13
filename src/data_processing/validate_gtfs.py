@@ -1,5 +1,13 @@
 import pandas as pd
-from load_gtfs import load_gtfs_file
+
+def validate_required_columns(df, table_name, required_cols):
+    # raise error if table is missing columns
+    missing = sorted(set(required_cols) - set(df.columns))
+    if missing:
+        names = ", ".join(missing)
+        raise ValueError(
+            f"{table_name}: requires {names}. "
+        )
 
 def validate_data(df):
     """
@@ -57,6 +65,8 @@ def compare_data(df1, df2, key_columns):
 
 
 if __name__ == "__main__":
+    from load_gtfs import load_gtfs_file
+
     files = [
         "routes.txt",
         "trips.txt",
