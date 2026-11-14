@@ -7,7 +7,6 @@ repeated connections into scheduled frequencies.
 
 import pandas as pd
 from pathlib import Path
-from load_gtfs import load_gtfs_file
 
 def build_nodes (df_stops, cols):
     """
@@ -19,10 +18,59 @@ def build_nodes (df_stops, cols):
     Returns:
     - DataFrame with columns: node_id, lat, lon.
     """
+
     df_nodes = df_stops[cols].copy()
     df_nodes.rename(columns={cols[0]: 'node_id', cols[1]: 'name', cols[2]: 'lat', cols[3]: 'lon'}, inplace=True)
 
     return df_nodes
+
+def build_trip_connections(df_stop_times, df_active_trips):
+    """Build consecutive stop traversals for validated, active trips."""
+
+    selected = df_stop_times.loc[
+        df_stop_times["trip_id"].isin(df_active_trips["trip_id"]),
+        ["trip_id", "stop_id", "stop_sequence"],
+    ].copy()
+
+    ordered = selected.merge(
+        df_active_trips[["trip_id", "route_id"]],
+        on="trip_id",
+        how="inner",
+        validate="many_to_one",
+    )
+
+    ordered["stop_sequence"] = pd.to_numeric(
+        ordered["stop_sequence"], errors="raise"
+    )
+
+    ordered = ordered.sort_values(["trip_id", "stop_sequence"])
+
+    # find the next stop within each trip, never across trip boundaries
+    ordered["to_stop_id"] = (
+        ordered.groupby("trip_id")["stop_id"].shift(-1)
+    )
+
+    connections = (
+        ordered.dropna(subset=["to_stop_id"])
+        .rename(columns={"stop_id": "from_stop_id"})
+    )
+
+    return connections[
+        ["trip_id", "route_id", "from_stop_id", "to_stop_id"]
+    ].reset_index(drop=True)
+
+def aggregate_connections(df_trip_connections):
+    """Count scheduled traversals and distinct routes per directed edge."""
+
+    return (
+        df_trip_connections
+        .groupby(["from_stop_id", "to_stop_id"])
+        .agg(
+            frequency=("trip_id", "size"),
+            route_count=("route_id", "nunique"),
+        )
+        .reset_index()
+    )
 
 def build_connections(df_stop_times, df_trips):
     """
@@ -90,6 +138,8 @@ def build_connections(df_stop_times, df_trips):
     return df_route_connections, df_aggregated, df_unique_sequences
 
 if __name__ == "__main__":
+    from load_gtfs import load_gtfs_file
+
     # Load GTFS 
     df_stop = load_gtfs_file("stops.txt")
     df_stop_times = load_gtfs_file("stop_times.txt")
@@ -114,4 +164,3 @@ if __name__ == "__main__":
     df_route_connections.to_csv(CSV_DIR / "route_connections.csv", index=False)
     df_aggregated.to_csv(CSV_DIR / "aggregated_edges.csv", index=False)
     df_unique_sequences.to_csv(CSV_DIR / "unique_sequences.csv", index=False)
-    
