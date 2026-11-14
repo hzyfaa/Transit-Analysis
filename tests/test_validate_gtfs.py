@@ -6,7 +6,8 @@ from data_processing.validate_gtfs import (validate_required_columns,
                                            validate_unique_keys,
                                            validate_data,
                                            check_foreign_key,
-                                           validate_service_references)
+                                           validate_service_references,
+                                           validate_schedule_values)
 
 """validate required columns"""
 def test_accepts_required_columns():
@@ -141,7 +142,6 @@ def test_preserves_empty_optional_columns():
     pd.testing.assert_frame_equal(result, original)
     pd.testing.assert_frame_equal(df, original)
 
-
 def test_rejects_missing_required_non_key_value():
     df = pd.DataFrame({
         "trip_id": ["T1"],
@@ -159,7 +159,6 @@ def test_rejects_missing_required_non_key_value():
             ["trip_id", "route_id", "service_id"],
             ["trip_id"],
         )
-
 
 def test_rejects_duplicate_keys():
     df = pd.DataFrame({
@@ -188,7 +187,6 @@ def test_allows_repeated_references_and_unused_parent_ids():
     pd.testing.assert_frame_equal(stops, original_stops)
     pd.testing.assert_frame_equal(stop_times, original_stop_times)
 
-
 def test_rejects_unknown_ids():
     stops = pd.DataFrame({"stop_id": ["S1"]})
     stop_times = pd.DataFrame({"stop_id": ["S1", "S9", "S9"]})
@@ -199,7 +197,6 @@ def test_rejects_unknown_ids():
     ):
         check_foreign_key(stops, stop_times, "stop_id", "stop_id")
 
-
 def test_rejects_missing_column():
     stops = pd.DataFrame({"stop_id": ["S1"]})
     stop_times = pd.DataFrame({"trip_id": ["T1"]})
@@ -209,7 +206,6 @@ def test_rejects_missing_column():
         match=r"Invalid or missing key columns\.",
     ):
         check_foreign_key(stops, stop_times, "stop_id", "stop_id")
-
 
 """Validate service references"""
 @pytest.mark.parametrize(
@@ -231,7 +227,6 @@ def test_accepts_supported_calendar_arrangements(calendar_names):
 
     validate_service_references(dfs)
 
-
 def test_rejects_unknown_trip_service():
     dfs = {
         "calendar_dates": pd.DataFrame({"service_id": ["S1"]}),
@@ -241,7 +236,6 @@ def test_rejects_unknown_trip_service():
     with pytest.raises(ValueError, match=r"service_id: 1 unknown referenced IDs"):
         validate_service_references(dfs)
 
-
 def test_rejects_absent_service_calendars():
     dfs = { "trips": pd.DataFrame({"service_id": ["S1"]}) }
 
@@ -249,3 +243,73 @@ def test_rejects_absent_service_calendars():
         ValueError,
         match=r"At least one service calendar is required\.",
     ): validate_service_references(dfs)
+
+"""Validate schedule values"""
+@pytest.fixture
+def valid_schedule():
+    weekdays = [
+        "monday", "tuesday", "wednesday", "thursday",
+        "friday", "saturday", "sunday"
+    ]
+    calendar = {day: [1] for day in weekdays}
+    calendar.update({
+        "start_date": [20261109],
+        "end_date": [20261220],
+    })
+    return {
+        "stop_times": pd.DataFrame({"stop_sequence": [0, 10, 20]}),
+        "calendar": pd.DataFrame(calendar),
+        "calendar_dates": pd.DataFrame({
+            "date": [20261109],
+            "exception_type": [1],
+        }),
+    }
+
+
+@pytest.mark.parametrize("include_calendar", [True, False])
+def test_accepts_valid_schedule_values(valid_schedule, include_calendar):
+    if not include_calendar: del valid_schedule["calendar"]
+
+    originals = {
+        name: df.copy(deep=True)
+        for name, df in valid_schedule.items()
+    }
+
+    validate_schedule_values(valid_schedule)
+
+    for name, original in originals.items():
+        pd.testing.assert_frame_equal(valid_schedule[name], original)
+
+
+@pytest.mark.parametrize(
+    "table, column, value",
+    [
+        ("stop_times", "stop_sequence", -1),
+        ("stop_times", "stop_sequence", 1.5),
+        ("stop_times", "stop_sequence", "bad"),
+        ("stop_times", "stop_sequence", float("inf")),
+        ("calendar", "monday", 2),
+        ("calendar_dates", "exception_type", 0),
+        ("calendar_dates", "exception_type", 3),
+        ("calendar_dates", "date", 20260230),
+        ("calendar_dates", "date", "2026-11-09"),
+    ],
+)
+def test_rejects_invalid_schedule_values(
+    valid_schedule, table, column, value
+):
+    # Permit deliberately invalid types in this test fixture.
+    valid_schedule[table][column] = (
+        valid_schedule[table][column].astype("object")
+    )
+    valid_schedule[table].loc[0, column] = value
+
+    with pytest.raises(ValueError, match=f"invalid values in {column}"):
+        validate_schedule_values(valid_schedule)
+
+
+def test_rejects_reversed_calendar_range(valid_schedule):
+    valid_schedule["calendar"].loc[0, "start_date"] = 20261221
+
+    with pytest.raises(ValueError, match="start_date is after end_date"):
+        validate_schedule_values(valid_schedule)
