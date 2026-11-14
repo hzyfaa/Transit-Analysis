@@ -1,7 +1,12 @@
 import pandas as pd
 import pytest
 
-from data_processing.validate_gtfs import (validate_required_columns, validate_required_values, validate_unique_keys, validate_data, check_foreign_key)
+from data_processing.validate_gtfs import (validate_required_columns,
+                                           validate_required_values,
+                                           validate_unique_keys,
+                                           validate_data,
+                                           check_foreign_key,
+                                           validate_service_references)
 
 """validate required columns"""
 def test_accepts_required_columns():
@@ -204,3 +209,43 @@ def test_rejects_missing_column():
         match=r"Invalid or missing key columns\.",
     ):
         check_foreign_key(stops, stop_times, "stop_id", "stop_id")
+
+
+"""Validate service references"""
+@pytest.mark.parametrize(
+    "calendar_names",
+    [
+        ["calendar"],
+        ["calendar_dates"],
+        ["calendar", "calendar_dates"],
+    ],
+)
+def test_accepts_supported_calendar_arrangements(calendar_names):
+    service_ids = [f"S{index}" for index in range(len(calendar_names))]
+
+    dfs = {
+        name: pd.DataFrame({"service_id": [service_id]})
+        for name, service_id in zip(calendar_names, service_ids)
+    }
+    dfs["trips"] = pd.DataFrame({"service_id": service_ids})
+
+    validate_service_references(dfs)
+
+
+def test_rejects_unknown_trip_service():
+    dfs = {
+        "calendar_dates": pd.DataFrame({"service_id": ["S1"]}),
+        "trips": pd.DataFrame({"service_id": ["UNKNOWN"]}),
+    }
+
+    with pytest.raises(ValueError, match=r"service_id: 1 unknown referenced IDs"):
+        validate_service_references(dfs)
+
+
+def test_rejects_absent_service_calendars():
+    dfs = { "trips": pd.DataFrame({"service_id": ["S1"]}) }
+
+    with pytest.raises(
+        ValueError,
+        match=r"At least one service calendar is required\.",
+    ): validate_service_references(dfs)
