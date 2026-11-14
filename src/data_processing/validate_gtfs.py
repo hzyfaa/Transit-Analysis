@@ -86,6 +86,37 @@ def check_foreign_key(parent_df, child_df, parent_key, child_key):
 
     print(f"All {child_key} references are valid.")
 
+def validate_service_references(dfs):
+    """Check that each trip references a service defined in a calendar"""
+    calendar_names = [
+        name
+        for name in ("calendar", "calendar_dates")
+        if name in dfs
+    ]
+
+    if not calendar_names:
+        raise ValueError("At least one service calendar is required.")
+
+    validate_required_values(
+        dfs["trips"], "trips.txt", ["service_id"]
+    )
+
+    for name in calendar_names:
+        validate_required_values(
+            dfs[name], f"{name}.txt", ["service_id"]
+        )
+
+    service_ids = pd.concat(
+        [dfs[name]["service_id"] for name in calendar_names],
+        ignore_index=True,
+    ).drop_duplicates()
+
+    services = pd.DataFrame({"service_id": service_ids})
+
+    check_foreign_key(
+        services, dfs["trips"], "service_id", "service_id"
+    )
+
 def validate_data(df, table_name, required_cols, key_cols):
     """
     Validate a DataFrame for required values, columns, and duplicates.
@@ -103,7 +134,13 @@ def validate_data(df, table_name, required_cols, key_cols):
     return df
 
 if __name__ == "__main__":
-    from load_gtfs import load_gtfs_file
+    import argparse
+    from pathlib import Path
+    from load_gtfs import DATA_DIR, load_gtfs_file
+
+    parser = argparse.ArgumentParser(description="Validate GTFS tables.")
+    parser.add_argument("--data-dir", type=Path, default=DATA_DIR)
+    args = parser.parse_args()
 
     files = [
         "routes.txt",
@@ -111,11 +148,25 @@ if __name__ == "__main__":
         "stops.txt",
         "stop_times.txt",
         "shapes.txt",
-        "calendar.txt",
-        "calendar_dates.txt"
     ]
 
-    dfs = {f.replace(".txt", ""): load_gtfs_file(f) for f in files}
+    calendar_files = [
+        filename
+        for filename in ("calendar.txt", "calendar_dates.txt")
+        if (args.data_dir / filename).is_file()
+    ]
+
+    if not calendar_files:
+        raise ValueError("At least one service calendar is required.")
+
+    files.extend(calendar_files)
+
+    dfs = {
+        filename.removesuffix(".txt"): load_gtfs_file(
+            filename, data_dir=args.data_dir
+        )
+        for filename in files
+    }
 
     df_ids = {
         "routes": "route_id",
@@ -175,7 +226,4 @@ if __name__ == "__main__":
     for name1, name2, key1, key2 in foreign_key_check:
         check_foreign_key(dfs[name1], dfs[name2], parent_key=key1, child_key=key2)
 
-    service_ids = pd.concat([
-        dfs["calendar"]["service_id"], 
-        dfs["calendar_dates"]["service_id"]
-    ]).dropna().unique()
+    validate_service_references(dfs)
