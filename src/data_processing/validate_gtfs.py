@@ -133,6 +133,75 @@ def validate_data(df, table_name, required_cols, key_cols):
 
     return df
 
+def validate_integer_column(df, table_name, column, allowed=None):
+    """Check nonnegative whole numbers and optional allowed values"""
+    validate_required_values(df, table_name, [column])
+    values = pd.to_numeric(df[column], errors="coerce")
+    invalid = values.isna() | values.lt(0) | values.mod(1).ne(0)
+
+    if allowed is not None:
+        invalid = invalid | ~values.isin(allowed)
+
+    if invalid.any():
+        raise ValueError(
+            f"{table_name}: invalid values in {column} "
+            f"({int(invalid.sum())} rows)"
+        )
+
+def validate_date_column(df, table_name, column):
+    """Check YYYYMMDD dates and return parsed dates without changing input."""
+    validate_required_values(df, table_name, [column])
+
+    text = df[column].astype("string")
+    correct_format = text.str.fullmatch(r"[0-9]{8}").fillna(False)
+    dates = pd.to_datetime(text, format="%Y%m%d", errors="coerce")
+
+    if (~correct_format | dates.isna()).any():
+        raise ValueError(f"{table_name}: invalid values in {column}")
+
+    return dates
+
+
+def validate_schedule_values(dfs):
+    """Validate values needed for trip selection and stop ordering"""
+    validate_integer_column(
+        dfs["stop_times"], "stop_times.txt", "stop_sequence"
+    )
+
+    if "calendar" in dfs:
+        calendar = dfs["calendar"]
+
+        weekdays = [
+            "monday", "tuesday", "wednesday", "thursday",
+            "friday", "saturday", "sunday",
+        ]
+
+        for day in weekdays:
+            validate_integer_column(
+                calendar, "calendar.txt", day, allowed=[0, 1]
+            )
+
+        start = validate_date_column(
+            calendar, "calendar.txt", "start_date"
+        )
+        end = validate_date_column(
+            calendar, "calendar.txt", "end_date"
+        )
+
+        if (start > end).any():
+            raise ValueError("calendar.txt: start_date is after end_date")
+
+    if "calendar_dates" in dfs:
+        exceptions = dfs["calendar_dates"]
+        validate_date_column(exceptions, "calendar_dates.txt", "date")
+        validate_integer_column(
+            exceptions,
+            "calendar_dates.txt",
+            "exception_type",
+            allowed=[1, 2],
+        )
+
+
 if __name__ == "__main__":
     import argparse
     from pathlib import Path
@@ -227,3 +296,5 @@ if __name__ == "__main__":
         check_foreign_key(dfs[name1], dfs[name2], parent_key=key1, child_key=key2)
 
     validate_service_references(dfs)
+    validate_schedule_values(dfs)
+    print("Schedule value checks passed.")
