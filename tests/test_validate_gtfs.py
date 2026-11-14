@@ -1,7 +1,7 @@
 import pandas as pd
 import pytest
 
-from data_processing.validate_gtfs import (validate_required_columns, validate_required_values, validate_unique_keys)
+from data_processing.validate_gtfs import (validate_required_columns, validate_required_values, validate_unique_keys, validate_data)
 
 """validate required columns"""
 def test_accepts_required_columns():
@@ -120,3 +120,52 @@ def test_rejects_absent_key_column():
 
     with pytest.raises( ValueError, match=r"stops\.txt: requires stop_id"):
         validate_unique_keys(df, "stops.txt", ["stop_id"])
+
+"""Validate data"""
+def test_preserves_empty_optional_columns():
+    df = pd.DataFrame({
+        "stop_id": ["S1", "S2"],
+        "stop_desc": [None, None],
+    })
+    original = df.copy(deep=True)
+
+    result = validate_data(
+        df, "stops.txt", ["stop_id"], ["stop_id"]
+    )
+
+    pd.testing.assert_frame_equal(result, original)
+    pd.testing.assert_frame_equal(df, original)
+
+
+def test_rejects_missing_required_non_key_value():
+    df = pd.DataFrame({
+        "trip_id": ["T1"],
+        "route_id": [None],
+        "service_id": ["WK"],
+    })
+
+    with pytest.raises(
+        ValueError,
+        match=r"trips\.txt: missing route_id \(1\)",
+    ):
+        validate_data(
+            df,
+            "trips.txt",
+            ["trip_id", "route_id", "service_id"],
+            ["trip_id"],
+        )
+
+
+def test_rejects_duplicate_keys():
+    df = pd.DataFrame({
+        "stop_id": ["S1", "S1"],
+        "stop_name": ["First name", "Different name"],
+    })
+
+    with pytest.raises(
+        ValueError,
+        match=r"stops\.txt: 2 rows share duplicate keys: stop_id",
+    ):
+        validate_data(
+            df, "stops.txt", ["stop_id"], ["stop_id"]
+        )
