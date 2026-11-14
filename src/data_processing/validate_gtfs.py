@@ -4,7 +4,6 @@ Validates GTFS data before processing.
 Checks missing identifiers, invalid references,
 duplicate records, and stop sequence consistency.
 """
-
 import pandas as pd
 
 def validate_required_columns(df, table_name, required_cols):
@@ -39,41 +38,6 @@ def validate_required_values(df, table_name, required_cols):
         )
         raise ValueError(f"{table_name}: missing {details}")
 
-def validate_data(df, df_id):
-    """
-    Validate a DataFrame for missing values, drops na columns, checks for duplicates.
-
-    Parameters:
-    - df: DataFrame to validate.
-
-    Returns:
-    - DataFrame with dropped na columns.
-    """
-    df = df.dropna(axis=1, how="all")
-
-    # Check for missing rows
-    missing_values = df.isna().sum()
-
-    if missing_values.any():
-        print("Missing values found in columns:")
-        print(missing_values)
-
-    # Check for duplicate rows
-    duplicate_ids = df.duplicated().sum()
-    if duplicate_ids > 0:
-        print(f"Found {duplicate_ids} duplicate rows.")
-
-    # Check for duplicate keys
-    if isinstance(df_id, list):
-        duplicate_keys = df.duplicated(subset=df_id).sum()
-    else:
-        duplicate_keys = df.duplicated(subset=[df_id]).sum()
-
-    if duplicate_keys > 0:
-        print(f"Found {duplicate_keys} duplicate ids.")
-
-    return df
-
 def validate_unique_keys(df, table_name, key_cols):
     # reject rows that share a key intended to be unique
     if isinstance(key_cols, str):
@@ -93,7 +57,7 @@ def validate_unique_keys(df, table_name, key_cols):
 
 def check_foreign_key(parent_df, child_df, parent_key, child_key):
     """
-    Compare two DataFrames based on specified key columns for unique rows and differences.
+    Check that each non-null child reference exists in the parent table.
 
     Parameters:
     - parent_df: Parent DataFrame.
@@ -114,10 +78,29 @@ def check_foreign_key(parent_df, child_df, parent_key, child_key):
     missing_ids = child_ids[~pd.Series(child_ids).isin(parent_ids)]
 
     if len(missing_ids) > 0:
-        print(f"Found {len(missing_ids)} invalid references in {child_key}:")
-        print(missing_ids[:10])
-    else:
-        print(f"All {child_key} references are valid.")
+        examples = ", ".join(str(value) for value in missing_ids[:10])
+        raise ValueError(
+            f"{child_key}: {len(missing_ids)} unknown referenced IDs "
+            f"Examples: {examples}"
+        )
+
+    print(f"All {child_key} references are valid.")
+
+def validate_data(df, table_name, required_cols, key_cols):
+    """
+    Validate a DataFrame for required values, columns, and duplicates.
+
+    Parameters:
+    - df: DataFrame to validate.
+
+    Returns:
+    - unchanged DataFrame.
+    """
+
+    validate_required_values(df, table_name, required_cols)
+    validate_unique_keys(df, table_name, key_cols)
+
+    return df
 
 if __name__ == "__main__":
     from load_gtfs import load_gtfs_file
@@ -129,7 +112,8 @@ if __name__ == "__main__":
         "stop_times.txt",
         "shapes.txt",
         "calendar.txt",
-        "calendar_dates.txt",]
+        "calendar_dates.txt"
+    ]
 
     dfs = {f.replace(".txt", ""): load_gtfs_file(f) for f in files}
 
@@ -140,10 +124,38 @@ if __name__ == "__main__":
         "stop_times": ["trip_id", "stop_sequence"],
         "shapes": ["shape_id", "shape_pt_sequence"],
         "calendar": "service_id",
-        "calendar_dates": ["service_id", "date"],
+        "calendar_dates": ["service_id", "date"]
         }
 
-    dfs = {name: validate_data(df, df_ids[name]) for name, df in dfs.items()}
+    required_columns = {
+        "routes": ["route_id"],
+        "trips": ["trip_id", "route_id", "service_id"],
+        "stops": ["stop_id"],
+        "stop_times": ["trip_id", "stop_id", "stop_sequence"],
+        "shapes": ["shape_id", "shape_pt_sequence"],
+        "calendar": [
+            "service_id",
+            "monday",
+            "tuesday",
+            "wednesday",
+            "thursday",
+            "friday",
+            "saturday",
+            "sunday",
+            "start_date",
+            "end_date",
+        ],
+        "calendar_dates": ["service_id", "date", "exception_type"]
+    }
+
+    for name, df in dfs.items():
+        validate_data(
+            df,
+            table_name=f"{name}.txt",
+            required_cols=required_columns[name],
+            key_cols=df_ids[name],
+        )
+        print(f"{name}.txt: table checks passed")
 
     for name, df in dfs.items():
         print(f"\n--- {name} ---")
