@@ -68,3 +68,60 @@ def filter_active_trips(df_trips, active_service_ids):
 
     active = df_trips["service_id"].isin(active_service_ids)
     return df_trips.loc[active].copy()
+
+if __name__ == "__main__":
+    import argparse
+    from pathlib import Path
+    from load_gtfs import DATA_DIR, load_gtfs_file
+
+    parser = argparse.ArgumentParser(
+        description="Select active trips from a validated GTFS dataset."
+    )
+    parser.add_argument(
+        "--data-dir",
+        type=Path,
+        default=DATA_DIR,
+        help="GTFS folder (defaults to the project's Calgary dataset)",
+    )
+    parser.add_argument(
+        "--date",
+        required=True,
+        type=date.fromisoformat,
+        help="Service date in [YYYY-MM-DD] format",
+    )
+
+    args = parser.parse_args()
+    calendar_path = args.data_dir / "calendar.txt"
+    exceptions_path = args.data_dir / "calendar_dates.txt"
+
+    if not calendar_path.is_file() and not exceptions_path.is_file():
+        parser.error(
+            "The dataset folder must contain calendar.txt "
+            "or calendar_dates.txt."
+        )
+
+    calendar = (
+        load_gtfs_file("calendar.txt", data_dir=args.data_dir)
+        if calendar_path.is_file()
+        else None
+    )
+
+    exceptions = (
+        load_gtfs_file("calendar_dates.txt", data_dir=args.data_dir)
+        if exceptions_path.is_file()
+        else None
+    )
+
+    trips = load_gtfs_file("trips.txt", data_dir=args.data_dir)
+
+    service_date = args.date.isoformat()
+    active_ids = get_active_service_ids(
+        calendar, exceptions, service_date
+    )
+    active_trips = filter_active_trips(trips, active_ids)
+
+    print(f"Dataset: {args.data_dir.resolve()}")
+    print(f"Service date: {service_date}")
+    print(f"Total trips: {len(trips):,}")
+    print(f"Active services: {len(active_ids):,}")
+    print(f"Active trips: {len(active_trips):,}")
