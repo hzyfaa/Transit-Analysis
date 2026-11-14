@@ -1,7 +1,7 @@
 import pandas as pd
 import pytest
 
-from data_processing.validate_gtfs import (validate_required_columns, validate_required_values, validate_unique_keys, validate_data)
+from data_processing.validate_gtfs import (validate_required_columns, validate_required_values, validate_unique_keys, validate_data, check_foreign_key)
 
 """validate required columns"""
 def test_accepts_required_columns():
@@ -169,3 +169,38 @@ def test_rejects_duplicate_keys():
         validate_data(
             df, "stops.txt", ["stop_id"], ["stop_id"]
         )
+
+"""Foreign keys"""
+def test_allows_repeated_references_and_unused_parent_ids():
+    stops = pd.DataFrame({"stop_id": ["S1", "S2"]})
+    stop_times = pd.DataFrame({"stop_id": ["S1", "S1"]})
+
+    original_stops = stops.copy(deep=True)
+    original_stop_times = stop_times.copy(deep=True)
+
+    check_foreign_key(stops, stop_times, "stop_id", "stop_id")
+
+    pd.testing.assert_frame_equal(stops, original_stops)
+    pd.testing.assert_frame_equal(stop_times, original_stop_times)
+
+
+def test_rejects_unknown_ids():
+    stops = pd.DataFrame({"stop_id": ["S1"]})
+    stop_times = pd.DataFrame({"stop_id": ["S1", "S9", "S9"]})
+
+    with pytest.raises(
+        ValueError,
+        match=r"stop_id: 1 unknown referenced IDs Examples: S9",
+    ):
+        check_foreign_key(stops, stop_times, "stop_id", "stop_id")
+
+
+def test_rejects_missing_column():
+    stops = pd.DataFrame({"stop_id": ["S1"]})
+    stop_times = pd.DataFrame({"trip_id": ["T1"]})
+
+    with pytest.raises(
+        ValueError,
+        match=r"Invalid or missing key columns\.",
+    ):
+        check_foreign_key(stops, stop_times, "stop_id", "stop_id")

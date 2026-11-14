@@ -57,7 +57,7 @@ def validate_unique_keys(df, table_name, key_cols):
 
 def check_foreign_key(parent_df, child_df, parent_key, child_key):
     """
-    Compare two DataFrames based on specified key columns for unique rows and differences.
+    Check that each non-null child reference exists in the parent table.
 
     Parameters:
     - parent_df: Parent DataFrame.
@@ -78,10 +78,13 @@ def check_foreign_key(parent_df, child_df, parent_key, child_key):
     missing_ids = child_ids[~pd.Series(child_ids).isin(parent_ids)]
 
     if len(missing_ids) > 0:
-        print(f"Found {len(missing_ids)} invalid references in {child_key}:")
-        print(missing_ids[:10])
-    else:
-        print(f"All {child_key} references are valid.")
+        examples = ", ".join(str(value) for value in missing_ids[:10])
+        raise ValueError(
+            f"{child_key}: {len(missing_ids)} unknown referenced IDs "
+            f"Examples: {examples}"
+        )
+
+    print(f"All {child_key} references are valid.")
 
 def validate_data(df, table_name, required_cols, key_cols):
     """
