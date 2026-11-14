@@ -35,6 +35,14 @@ def load_gtfs_file(filename, data_dir=DATA_DIR):
     # missing values represented as empty string
     return pd.read_csv(filepath, dtype=identifiers, na_values="", keep_default_na=False)
 
+def load_gtfs_dataset(data_dir):
+    """
+    Inputs:
+        data_dir: Directory containing the complete GTFS dataset.
+
+    Returns:
+        gtfs_data: Dictionary mapping GTFS filenames to their DataFrames.
+    """
 
 def inspect_dataset():
     files = [

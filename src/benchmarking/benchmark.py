@@ -5,11 +5,28 @@ Supports repeated runs and records performance measurements
 alongside the input workload and graph size.
 """
 
-def measure_runtime(function, *args, **kwargs):
-    # Run function and measure elapsed time
-    return result, elapsed_time
+def measure_performance(func, *args, runs=1, **kwargs):
+    """
+    Inputs:
+        func: Function to benchmark.
+        args: Positional arguments passed to the function.
+        runs: Number of times to execute the function.
+        kwargs: Keyword arguments passed to the function.
+
+    Returns:
+        result: Output returned by the benchmarked function.
+        performance: Dictionary containing execution time and peak memory usage.
+    """
 
 
-def measure_memory(function, *args, **kwargs):
-    # Measure peak process memory
-    return result, peak_memory
+def benchmark_pipeline(stages, dataset_name, workload_size, runs=1):
+    """
+    Inputs:
+        stages: Dictionary mapping pipeline stage names to functions and their arguments.
+        dataset_name: Name of the dataset being benchmarked.
+        workload_size: Description or size of the dataset being processed.
+        runs: Number of times to benchmark each stage.
+
+    Returns:
+        df_benchmark: DataFrame containing execution time and memory usage for each pipeline stage.
+    """

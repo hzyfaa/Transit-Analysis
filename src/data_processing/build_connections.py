@@ -19,10 +19,10 @@ def build_nodes (df_stops, cols):
     Returns:
     - DataFrame with columns: node_id, lat, lon.
     """
-    df_stops = df_stops[cols].copy()
-    df_stops.rename(columns={cols[0]: 'stop_id', cols[1]: 'name', cols[2]: 'lat', cols[3]: 'lon'}, inplace=True)
+    df_nodes = df_stops[cols].copy()
+    df_nodes.rename(columns={cols[0]: 'node_id', cols[1]: 'name', cols[2]: 'lat', cols[3]: 'lon'}, inplace=True)
 
-    return df_stops
+    return df_nodes
 
 def build_connections(df_stop_times, df_trips):
     """
