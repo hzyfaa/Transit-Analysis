@@ -1,8 +1,9 @@
 import pandas as pd
 import pytest
 
-from data_processing.validate_gtfs import validate_required_columns
+from data_processing.validate_gtfs import (validate_required_columns, validate_required_values, validate_unique_keys)
 
+"""validate required columns"""
 def test_accepts_required_columns():
     df = pd.DataFrame({
         "trip_id": ["T1"], "stop_id": ["S1"], "stop_sequence": ["1"],
@@ -35,3 +36,87 @@ def test_accepts_extra_columns():
     original = df.copy(deep=True)
     validate_required_columns(df, "stops.txt", ["stop_id"])
     pd.testing.assert_frame_equal(df, original)
+
+"""validate required values"""
+@pytest.mark.parametrize("missing_value", [None, pd.NA, float("nan"), "", " \t"])
+def test_rejects_missing_required_values(missing_value):
+    df = pd.DataFrame({"stop_id": ["S1", missing_value]})
+
+    with pytest.raises(
+            ValueError,
+            match=r"stops\.txt: missing stop_id \(1\)",
+    ):
+        validate_required_values(df, "stops.txt", ["stop_id"])
+
+def test_accepts_optional_missing_values():
+    df = pd.DataFrame({"stop_id": ["001", "NA"],"stop_desc": [None, ""]})
+
+    original = df.copy(deep=True)
+
+    validate_required_values(df, "stops.txt", ["stop_id"])
+
+    pd.testing.assert_frame_equal(df, original)
+
+def test_rejects_required_values_missing_columns():
+    df = pd.DataFrame({
+        "stop_name": ["test stop"],
+    })
+
+    with pytest.raises(
+            ValueError,
+            match=r"stops\.txt: requires stop_id",
+    ):
+        validate_required_values(df, "stops.txt", ["stop_id"])
+
+"""validate unique keys"""
+def test_accepts_unique_keys():
+    df = pd.DataFrame({"stop_id": ["S1", "S2"]})
+    original = df.copy(deep=True)
+
+    validate_unique_keys(df, "stops.txt", "stop_id")
+
+    pd.testing.assert_frame_equal(df, original)
+
+def test_accepts_unique_composite_keys():
+    df = pd.DataFrame({
+        "trip_id": ["T1", "T1", "T2"],
+        "stop_sequence": [1, 2, 1],
+    })
+
+    validate_unique_keys(
+        df, "stop_times.txt", ["trip_id", "stop_sequence"]
+    )
+
+def test_rejects_duplicate_ids():
+    # should reject even if values differ
+    df = pd.DataFrame({
+        "stop_id": ["S1", "S1"],
+        "stop_name": ["First name", "Different name"],
+    })
+
+    with pytest.raises(ValueError, match=r"stops\.txt: 2 rows share duplicate keys: stop_id"):
+        validate_unique_keys(df, "stops.txt", ["stop_id"])
+
+def test_rejects_duplicate_composite_keys():
+    df = pd.DataFrame({
+        "trip_id": ["T1", "T1"],
+        "stop_sequence": [1, 1],
+        "stop_id": ["S1", "S2"],
+    })
+
+    with pytest.raises(ValueError, match=r"stop_times\.txt: 2 rows share duplicate keys: trip_id, stop_sequence"):
+        validate_unique_keys(
+            df, "stop_times.txt", ["trip_id", "stop_sequence"]
+        )
+
+def test_rejects_missing_identifier():
+    df = pd.DataFrame({"stop_id": ["S1", None]})
+
+    with pytest.raises(ValueError, match=r"stops\.txt: missing stop_id \(1\)"):
+        validate_unique_keys(df, "stops.txt", ["stop_id"])
+
+def test_rejects_absent_key_column():
+    df = pd.DataFrame({"stop_name": ["Example stop"]})
+
+    with pytest.raises( ValueError, match=r"stops\.txt: requires stop_id"):
+        validate_unique_keys(df, "stops.txt", ["stop_id"])

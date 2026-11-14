@@ -32,7 +32,7 @@ def load_gtfs_file(filename, data_dir=DATA_DIR):
         if col.endswith("_id") or col == "parent_station":
             identifiers[col] = "string"
 
-    # missing values represented as empty string
+    # interpret empty fields as missing values
     return pd.read_csv(filepath, dtype=identifiers, na_values="", keep_default_na=False)
 
 def load_gtfs_dataset(data_dir):

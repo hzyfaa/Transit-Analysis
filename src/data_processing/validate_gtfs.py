@@ -16,6 +16,29 @@ def validate_required_columns(df, table_name, required_cols):
             f"{table_name}: requires {names}. "
         )
 
+def validate_required_values(df, table_name, required_cols):
+    # check if requested columns exist
+    validate_required_columns(df, table_name, required_cols)
+
+    missing_counts = {}
+
+    # detect null values, empty strings, and strings with whitespace only
+    for col in required_cols:
+        values = df[col]
+        blank = values.astype("string").str.strip().eq("").fillna(False)
+        missing = values.isna() | blank
+        count = int(missing.sum())
+
+        if count > 0: missing_counts[col] = count
+
+    # report missing entries and each count
+    if missing_counts:
+        details = ', '.join(
+            f"{col} ({count})"
+            for col, count in missing_counts.items()
+        )
+        raise ValueError(f"{table_name}: missing {details}")
+
 def validate_data(df, df_id):
     """
     Validate a DataFrame for missing values, drops na columns, checks for duplicates.
@@ -51,6 +74,23 @@ def validate_data(df, df_id):
 
     return df
 
+def validate_unique_keys(df, table_name, key_cols):
+    # reject rows that share a key intended to be unique
+    if isinstance(key_cols, str):
+        key_cols = [key_cols]
+    if not key_cols:
+        raise ValueError("At least one key column required")
+
+    # ensure required columns and values exist before looking for unique keys
+    validate_required_values(df, table_name, key_cols)
+
+    dup_mask = df.duplicated(subset=key_cols, keep=False)
+    dup_count = int(dup_mask.sum())
+
+    if dup_count > 0:
+        key_names = ", ".join(key_cols)
+        raise ValueError(f"{table_name}: {dup_count} rows share duplicate keys: {key_names}")
+
 def check_foreign_key(parent_df, child_df, parent_key, child_key):
     """
     Compare two DataFrames based on specified key columns for unique rows and differences.
@@ -78,7 +118,6 @@ def check_foreign_key(parent_df, child_df, parent_key, child_key):
         print(missing_ids[:10])
     else:
         print(f"All {child_key} references are valid.")
-
 
 if __name__ == "__main__":
     from load_gtfs import load_gtfs_file
