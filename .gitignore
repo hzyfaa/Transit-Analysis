@@ -12,9 +12,12 @@ __pycache__/
 *.iml
 
 # # Datasets
-# data/raw/*
-# data/processed/*
+/data/raw/OVAPI_GTFS/
 
 # # Generated results
 # outputs/figures/*
 # outputs/results/*
+
+# Generated date-specific graph inputs
+/data/processed/calgary/
+/data/processed/ovapi/
