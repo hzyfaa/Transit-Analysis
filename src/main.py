@@ -19,6 +19,9 @@ from data_processing.build_connections import (
     aggregate_connections,
 )
 from graph.build_graph import build_transit_graph
+from algorithms.degree import calculate_degree, calculate_weighted_degree
+from algorithms.betweenness import calculate_betweenness
+from algorithms.pagerank import calculate_pagerank
 
 
 def run_data_pipeline(data_dir, service_date):
@@ -56,7 +59,7 @@ def run_data_pipeline(data_dir, service_date):
             f"No active trips found on {service_date}. "
             f"This dataset has service from {first_date} to {last_date}."
         )
-    
+
     stop_times = load_gtfs_file("stop_times.txt", data_dir=data_dir)
     active_stop_times = stop_times.loc[
         stop_times["trip_id"].isin(active_trips["trip_id"])
@@ -91,8 +94,12 @@ def run_graph_analysis(df_nodes, df_aggregated_edges):
     """
     graph = build_transit_graph(df_nodes, df_aggregated_edges)
 
-    # The centrality algorithms are not implemented yet, so there are no rankings
-    rankings = {}
+    rankings = {
+        "degree": calculate_degree(graph),
+        "weighted_degree": calculate_weighted_degree(graph),
+        "betweenness": calculate_betweenness(graph),
+        "pagerank": calculate_pagerank(graph),
+    }
 
     return graph, rankings
 
@@ -115,7 +122,7 @@ def main():
     visualization pipeline.
 
     Currently, it runs data preparation, optionally saves graph input
-    tables, and builds the directed graph.
+    tables, builds the directed graph, and calculates the stop rankings.
     """
     import argparse
     import sys
@@ -130,6 +137,16 @@ def main():
         "--output-dir",
         type=Path,
         help="Optional output base folder. A service-date subfolder is added.",
+    )
+    parser.add_argument(
+        "--results-dir",
+        type=Path,
+        help="Optional folder for saving the rankings. A service-date subfolder is added.",
+    )
+    parser.add_argument(
+        "--skip-analysis",
+        action="store_true",
+        help="Only prepare the graph input tables (for very large datasets).",
     )
     cli_args = ["--date", input("Enter service date (YYYY-MM-DD): ")] if "ipykernel" in sys.modules else None
     args = parser.parse_args(cli_args)
@@ -158,10 +175,38 @@ def main():
 
         print(f"Saved outputs to: {output_dir.resolve()}")
 
+    if args.skip_analysis:
+        return
+
+    print("Building the graph and calculating rankings...")
+    print("exact betweenness takes about a minute for Calgary")
     graph, rankings = run_graph_analysis(nodes, edges)
 
     print(f"Graph nodes: {graph.number_of_nodes():,}")
     print(f"Graph edges: {graph.number_of_edges():,}")
+
+    # Look up each stop's name from its ID so the results are readable
+    names = nodes.set_index("node_id")["name"]
+
+    # The last column of each ranking table holds the score used for ranking
+    for measure, df_ranking in rankings.items():
+        print(f"\nTop 5 stops by {measure}:")
+
+        for row in df_ranking.head(5).itertuples(index=False):
+            print(f"  {row.stop_id} ({names[row.stop_id]}): {row[-1]:.4g}")
+
+    if args.results_dir is not None:
+        results_dir = args.results_dir / service_date
+        results_dir.mkdir(parents=True, exist_ok=True)
+
+        for measure, df_ranking in rankings.items():
+            ranking_table = df_ranking.copy()
+            ranking_table.insert(
+                1, "name", ranking_table["stop_id"].map(names)
+            )
+            ranking_table.to_csv(results_dir / f"{measure}.csv", index=False)
+
+        print(f"Saved rankings to: {results_dir.resolve()}")
 
 if __name__ == "__main__":
     main()
