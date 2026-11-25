@@ -6,7 +6,6 @@ repeated connections into scheduled frequencies.
 """
 
 import pandas as pd
-from pathlib import Path
 
 def build_nodes (df_stops, cols):
     """
@@ -62,6 +61,8 @@ def build_trip_connections(df_stop_times, df_active_trips):
 def aggregate_connections(df_trip_connections):
     """Count scheduled traversals and distinct routes per directed edge."""
 
+    # "size" counts every row, so repeated trips and loops all add to frequency
+    # "nunique" counts each route once, however many trips of it use the edge
     return (
         df_trip_connections
         .groupby(["from_stop_id", "to_stop_id"])
@@ -72,95 +73,95 @@ def aggregate_connections(df_trip_connections):
         .reset_index()
     )
 
-def build_connections(df_stop_times, df_trips):
-    """
-    Build connections DataFrame from stop_times, trips, and routes DataFrames.
+# def build_connections(df_stop_times, df_trips):
+#     """
+#     Build connections DataFrame from stop_times, trips, and routes DataFrames.
 
-    Parameters:
-    - df_stop_times: DataFrame containing stop times information.
-    - df_trips: DataFrame containing trip information.
+#     Parameters:
+#     - df_stop_times: DataFrame containing stop times information.
+#     - df_trips: DataFrame containing trip information.
 
-    Returns:
-    - DataFrame with columns: trip_id, route_id, from_node_id, to_node_id
-    - DataFrame with columns: from_stop_id, to_stop_id, route_count
-    - DataFrame with columns: route_id, direction_id, trip_id, stop_sequence
-    """
-    # Merge stop_times with trips to get route_id
-    df_merged = pd.merge(df_stop_times, df_trips, on='trip_id', how='inner')
+#     Returns:
+#     - DataFrame with columns: trip_id, route_id, from_node_id, to_node_id
+#     - DataFrame with columns: from_stop_id, to_stop_id, route_count
+#     - DataFrame with columns: route_id, direction_id, trip_id, stop_sequence
+#     """
+#     # Merge stop_times with trips to get route_id
+#     df_merged = pd.merge(df_stop_times, df_trips, on='trip_id', how='inner')
 
-    # Sort by trip_id and stop_sequence to ensure correct order
-    df_merged.sort_values(by=['trip_id', 'stop_sequence'], inplace=True)
+#     # Sort by trip_id and stop_sequence to ensure correct order
+#     df_merged.sort_values(by=['trip_id', 'stop_sequence'], inplace=True)
 
-    # Group stops into ordered sequences for each trip
-    df_sequenced = (
-        df_merged
-        .groupby(
-            ["route_id", "direction_id", "trip_id"],
-            dropna=False
-        )["stop_id"]
-        .agg(tuple)
-        .reset_index(name="stop_sequence")
-    )
+#     # Group stops into ordered sequences for each trip
+#     df_sequenced = (
+#         df_merged
+#         .groupby(
+#             ["route_id", "direction_id", "trip_id"],
+#             dropna=False
+#         )["stop_id"]
+#         .agg(tuple)
+#         .reset_index(name="stop_sequence")
+#     )
 
-    df_unique_sequences = df_sequenced.drop_duplicates(
-        subset=["route_id", "direction_id", "stop_sequence"]
-    )
+#     df_unique_sequences = df_sequenced.drop_duplicates(
+#         subset=["route_id", "direction_id", "stop_sequence"]
+#     )
 
-    # Generate consecutive stop connections
-    connections = []
+#     # Generate consecutive stop connections
+#     connections = []
 
-    for row in df_unique_sequences.itertuples(index=False):
-        sequence = row.stop_sequence
+#     for row in df_unique_sequences.itertuples(index=False):
+#         sequence = row.stop_sequence
 
-        for from_stop, to_stop in zip(sequence, sequence[1:]):
-            connections.append({
-                "route_id": row.route_id,
-                "direction_id": row.direction_id,
-                "from_stop_id": from_stop,
-                "to_stop_id": to_stop
-            })
+#         for from_stop, to_stop in zip(sequence, sequence[1:]):
+#             connections.append({
+#                 "route_id": row.route_id,
+#                 "direction_id": row.direction_id,
+#                 "from_stop_id": from_stop,
+#                 "to_stop_id": to_stop
+#             })
 
-    df_connections = pd.DataFrame(connections)
+#     df_connections = pd.DataFrame(connections)
 
-    # Count each route only once per directed connection
-    df_route_connections = df_connections.drop_duplicates(
-        subset=["route_id", "from_stop_id", "to_stop_id"]
-    )
+#     # Count each route only once per directed connection
+#     df_route_connections = df_connections.drop_duplicates(
+#         subset=["route_id", "from_stop_id", "to_stop_id"]
+#     )
 
-    # Aggregate connections across routes
-    df_aggregated = (
-        df_route_connections
-        .groupby(["from_stop_id", "to_stop_id"])
-        .agg(route_count=("route_id", "nunique"))
-        .reset_index()
-    )
+#     # Aggregate connections across routes
+#     df_aggregated = (
+#         df_route_connections
+#         .groupby(["from_stop_id", "to_stop_id"])
+#         .agg(route_count=("route_id", "nunique"))
+#         .reset_index()
+#     )
 
-    return df_route_connections, df_aggregated, df_unique_sequences
+#     return df_route_connections, df_aggregated, df_unique_sequences
 
-if __name__ == "__main__":
-    from load_gtfs import load_gtfs_file
+# if __name__ == "__main__":
+#     from load_gtfs import load_gtfs_file
 
-    # Load GTFS 
-    df_stop = load_gtfs_file("stops.txt")
-    df_stop_times = load_gtfs_file("stop_times.txt")
-    df_trips = load_gtfs_file("trips.txt")
+#     # Load GTFS 
+#     df_stop = load_gtfs_file("stops.txt")
+#     df_stop_times = load_gtfs_file("stop_times.txt")
+#     df_trips = load_gtfs_file("trips.txt")
 
-    # Build nodes
-    df_stops = build_nodes(df_stop, ["stop_id", "stop_name", "stop_lat", "stop_lon"])
+#     # Build nodes
+#     df_stops = build_nodes(df_stop, ["stop_id", "stop_name", "stop_lat", "stop_lon"])
 
-    # Build connections
-    df_route_connections, df_aggregated, df_unique_sequences = build_connections(df_stop_times, df_trips)
+#     # Build connections
+#     df_route_connections, df_aggregated, df_unique_sequences = build_connections(df_stop_times, df_trips)
 
-    # Save the resulting DataFrames to CSV files
-    PROJECT_ROOT = Path(__file__).resolve().parent.parent.parent
+#     # Save the resulting DataFrames to CSV files
+#     PROJECT_ROOT = Path(__file__).resolve().parent.parent.parent
     
-    CSV_DIR = PROJECT_ROOT / "data" / "processed" / "ct_gtfs"
+#     CSV_DIR = PROJECT_ROOT / "data" / "processed" / "ct_gtfs"
 
-    # Create the output folder if it doesn't exist yet
-    CSV_DIR.mkdir(parents=True, exist_ok=True)
+#     # Create the output folder if it doesn't exist yet
+#     CSV_DIR.mkdir(parents=True, exist_ok=True)
 
-    df_stops.to_csv(CSV_DIR / "nodes.csv", index=False)
+#     df_stops.to_csv(CSV_DIR / "nodes.csv", index=False)
 
-    df_route_connections.to_csv(CSV_DIR / "route_connections.csv", index=False)
-    df_aggregated.to_csv(CSV_DIR / "aggregated_edges.csv", index=False)
-    df_unique_sequences.to_csv(CSV_DIR / "unique_sequences.csv", index=False)
+#     df_route_connections.to_csv(CSV_DIR / "route_connections.csv", index=False)
+#     df_aggregated.to_csv(CSV_DIR / "aggregated_edges.csv", index=False)
+#     df_unique_sequences.to_csv(CSV_DIR / "unique_sequences.csv", index=False)
