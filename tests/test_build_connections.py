@@ -2,6 +2,7 @@ import pandas as pd
 import pytest
 
 from data_processing.build_connections import (
+    build_nodes,
     build_trip_connections,
     aggregate_connections,
 )
@@ -81,3 +82,19 @@ def test_handles_single_stop_or_no_active_trips(include_trip):
     assert list(edges.columns) == [
         "from_stop_id", "to_stop_id", "frequency", "route_count"
     ]
+
+def test_builds_nodes_with_standard_columns_and_preserves_input():
+    stops = pd.DataFrame({
+        "stop_id": ["A", "B"],
+        "stop_name": ["Alpha", "Beta"],
+        "stop_lat": [51.0, 51.1],
+        "stop_lon": [-114.0, -114.1],
+        "stop_code": ["1", "2"],
+    })
+    original = stops.copy(deep=True)
+    nodes = build_nodes(
+        stops, ["stop_id", "stop_name", "stop_lat", "stop_lon"]
+    )
+    assert list(nodes.columns) == ["node_id", "name", "lat", "lon"]
+    assert nodes["node_id"].tolist() == ["A", "B"]
+    pd.testing.assert_frame_equal(stops, original)

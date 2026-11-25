@@ -11,12 +11,14 @@ from data_processing.load_gtfs import DATA_DIR, load_gtfs_file
 from data_processing.service_calendar import (
     get_active_service_ids,
     filter_active_trips,
+    get_service_date_range,
 )
 from data_processing.build_connections import (
     build_nodes,
     build_trip_connections,
     aggregate_connections,
 )
+from graph.build_graph import build_transit_graph
 
 
 def run_data_pipeline(data_dir, service_date):
@@ -48,6 +50,13 @@ def run_data_pipeline(data_dir, service_date):
     trips = load_gtfs_file("trips.txt", data_dir=data_dir)
     active_trips = filter_active_trips(trips, active_ids)
 
+    if active_trips.empty:
+        first_date, last_date = get_service_date_range(calendar, exceptions)
+        raise ValueError(
+            f"No active trips found on {service_date}. "
+            f"This dataset has service from {first_date} to {last_date}."
+        )
+    
     stop_times = load_gtfs_file("stop_times.txt", data_dir=data_dir)
     active_stop_times = stop_times.loc[
         stop_times["trip_id"].isin(active_trips["trip_id"])
@@ -80,6 +89,12 @@ def run_graph_analysis(df_nodes, df_aggregated_edges):
         graph: NetworkX directed transit graph.
         rankings: Dictionary containing the degree, betweenness, and PageRank results.
     """
+    graph = build_transit_graph(df_nodes, df_aggregated_edges)
+
+    # The centrality algorithms are not implemented yet, so there are no rankings
+    rankings = {}
+
+    return graph, rankings
 
 
 def run_experiments(graph, rankings):
@@ -99,10 +114,11 @@ def main():
     Runs the complete transit network processing, analysis, experiments, and
     visualization pipeline.
 
-    Currently, it runs data preparation and optionally saves graph input
-    tables
+    Currently, it runs data preparation, optionally saves graph input
+    tables, and builds the directed graph.
     """
     import argparse
+    import sys
     from datetime import date
 
     parser = argparse.ArgumentParser(
@@ -115,7 +131,8 @@ def main():
         type=Path,
         help="Optional output base folder. A service-date subfolder is added.",
     )
-    args = parser.parse_args()
+    cli_args = ["--date", input("Enter service date (YYYY-MM-DD): ")] if "ipykernel" in sys.modules else None
+    args = parser.parse_args(cli_args)
 
     service_date = args.date.isoformat()
     nodes, connections, edges = run_data_pipeline(
@@ -140,6 +157,11 @@ def main():
         edges.to_csv(output_dir / "aggregated_edges.csv", index=False)
 
         print(f"Saved outputs to: {output_dir.resolve()}")
+
+    graph, rankings = run_graph_analysis(nodes, edges)
+
+    print(f"Graph nodes: {graph.number_of_nodes():,}")
+    print(f"Graph edges: {graph.number_of_edges():,}")
 
 if __name__ == "__main__":
     main()
