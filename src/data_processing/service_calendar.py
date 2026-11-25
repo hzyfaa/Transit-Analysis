@@ -69,6 +69,45 @@ def filter_active_trips(df_trips, active_service_ids):
     active = df_trips["service_id"].isin(active_service_ids)
     return df_trips.loc[active].copy()
 
+
+def get_service_date_range(df_calendar, df_calendar_dates):
+    """
+    Return the first and last dates that can have scheduled service.
+
+    Inputs:
+        df_calendar: DataFrame containing regular weekly service schedules.
+        df_calendar_dates: DataFrame containing added or removed service exceptions.
+            Either calendar DataFrame may be None when its file is absent.
+
+    Returns:
+        first_date, last_date: Date strings in [YYYY-MM-DD] format.
+    """
+    if df_calendar is None and df_calendar_dates is None:
+        raise ValueError("At least one service calendar is required.")
+
+    # Collect every date that can have service, stored as YYYYMMDD numbers
+    dates = []
+
+    if df_calendar is not None:
+        dates.append(pd.to_numeric(df_calendar["start_date"]))
+        dates.append(pd.to_numeric(df_calendar["end_date"]))
+
+    if df_calendar_dates is not None:
+        # Only added services (exception_type 1) create service on a date
+        types = pd.to_numeric(df_calendar_dates["exception_type"])
+        added = df_calendar_dates.loc[types.eq(1), "date"]
+        dates.append(pd.to_numeric(added))
+
+    all_dates = pd.concat(dates)
+
+    if all_dates.empty:
+        raise ValueError("The service calendars contain no dates.")
+
+    first = pd.to_datetime(str(all_dates.min()), format="%Y%m%d")
+    last = pd.to_datetime(str(all_dates.max()), format="%Y%m%d")
+
+    return first.date().isoformat(), last.date().isoformat()
+
 if __name__ == "__main__":
     import argparse
     from pathlib import Path
