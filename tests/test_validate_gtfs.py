@@ -7,7 +7,8 @@ from data_processing.validate_gtfs import (validate_required_columns,
                                            validate_data,
                                            check_foreign_key,
                                            validate_service_references,
-                                           validate_schedule_values)
+                                           validate_schedule_values,
+                                           validate_gtfs_dataset,)
 
 """validate required columns"""
 def test_accepts_required_columns():
@@ -313,3 +314,92 @@ def test_rejects_reversed_calendar_range(valid_schedule):
 
     with pytest.raises(ValueError, match="start_date is after end_date"):
         validate_schedule_values(valid_schedule)
+
+def make_valid_gtfs_dataset():
+    return {
+        "routes": pd.DataFrame({
+            "route_id": ["R1"],
+        }),
+        "stops": pd.DataFrame({
+            "stop_id": ["S1", "S2"],
+            "stop_name": ["Stop 1", "Stop 2"],
+            "stop_lat": [51.0, 51.1],
+            "stop_lon": [-114.0, -114.1],
+        }),
+        "trips": pd.DataFrame({
+            "trip_id": ["T1"],
+            "route_id": ["R1"],
+            "service_id": ["WK"],
+        }),
+        "stop_times": pd.DataFrame({
+            "trip_id": ["T1", "T1"],
+            "stop_id": ["S1", "S2"],
+            "stop_sequence": [1, 2],
+        }),
+        "calendar": pd.DataFrame({
+            "service_id": ["WK"],
+            "monday": [1],
+            "tuesday": [1],
+            "wednesday": [1],
+            "thursday": [1],
+            "friday": [1],
+            "saturday": [0],
+            "sunday": [0],
+            "start_date": [20261101],
+            "end_date": [20261231],
+        }),
+    }
+
+
+def test_validate_gtfs_dataset_accepts_valid_dataset_without_shapes():
+    gtfs_data = make_valid_gtfs_dataset()
+    originals = {
+        name: df.copy(deep=True)
+        for name, df in gtfs_data.items()
+    }
+
+    result = validate_gtfs_dataset(gtfs_data)
+
+    assert result is gtfs_data
+
+    for name, original in originals.items():
+        pd.testing.assert_frame_equal(gtfs_data[name], original)
+
+
+def test_validate_gtfs_dataset_rejects_duplicate_calendar_date_keys():
+    gtfs_data = make_valid_gtfs_dataset()
+    gtfs_data["calendar_dates"] = pd.DataFrame({
+        "service_id": ["WK", "WK"],
+        "date": [20261124, 20261124],
+        "exception_type": [1, 2],
+    })
+
+    with pytest.raises(
+        ValueError,
+        match="duplicate keys: service_id, date",
+    ):
+        validate_gtfs_dataset(gtfs_data)
+
+
+def test_validate_gtfs_dataset_rejects_invalid_coordinates():
+    gtfs_data = make_valid_gtfs_dataset()
+    gtfs_data["stops"].loc[0, "stop_lat"] = 95
+
+    with pytest.raises(ValueError, match="invalid stop_lat"):
+        validate_gtfs_dataset(gtfs_data)
+
+
+def test_validate_gtfs_dataset_rejects_unknown_stop_reference():
+    gtfs_data = make_valid_gtfs_dataset()
+    gtfs_data["stop_times"].loc[0, "stop_id"] = "UNKNOWN"
+
+    with pytest.raises(ValueError, match="unknown referenced IDs"):
+        validate_gtfs_dataset(gtfs_data)
+
+
+def test_validate_gtfs_dataset_requires_shapes_when_trips_reference_them():
+    gtfs_data = make_valid_gtfs_dataset()
+    gtfs_data["trips"]["shape_id"] = ["SH1"]
+
+    with pytest.raises(ValueError, match="shapes.txt is missing"):
+        validate_gtfs_dataset(gtfs_data)
