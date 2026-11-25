@@ -81,4 +81,51 @@ def test_graph_analysis_builds_graph_from_pipeline_tables(gtfs_folder):
     assert graph.number_of_edges() == len(edges) == 2
     assert graph.edges["A", "B"]["frequency"] == 2
     assert graph.edges["A", "B"]["route_count"] == 1
-    assert rankings == {}
+
+    expected_score_columns = {
+        "degree": "total_degree",
+        "weighted_degree": "weighted_total_degree",
+        "betweenness": "betweenness",
+        "pagerank": "pagerank",
+    }
+
+    assert set(rankings) == set(expected_score_columns)
+
+    # every measure must return one score per active stop
+    for measure, score_column in expected_score_columns.items():
+        table = rankings[measure]
+
+        assert table["stop_id"].is_unique
+        assert set(table["stop_id"]) == {"A", "B", "C"}
+        assert table[score_column].notna().all()
+        assert table[score_column].is_monotonic_decreasing
+
+    # the fixture contains A -> B twice and A -> C once
+    degree = rankings["degree"].set_index("stop_id")
+    assert degree["total_degree"].to_dict() == {
+        "A": 2,
+        "B": 1,
+        "C": 1,
+    }
+
+    weighted_degree = rankings["weighted_degree"].set_index("stop_id")
+    assert weighted_degree["weighted_total_degree"].to_dict() == {
+        "A": 3,
+        "B": 2,
+        "C": 1,
+    }
+
+    # no stop lies between two other stops in this graph
+    betweenness = rankings["betweenness"].set_index("stop_id")
+    assert betweenness["betweenness"].to_dict() == {
+        "A": 0.0,
+        "B": 0.0,
+        "C": 0.0,
+    }
+
+    # unweighted PageRank treats B and C symmetrically,
+    # despite their different scheduled frequencies
+    pagerank = rankings["pagerank"].set_index("stop_id")["pagerank"]
+    assert pagerank.sum() == pytest.approx(1.0)
+    assert pagerank["B"] == pytest.approx(pagerank["C"])
+    assert pagerank["B"] > pagerank["A"]

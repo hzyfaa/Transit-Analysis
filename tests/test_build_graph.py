@@ -43,7 +43,7 @@ def test_builds_directed_graph_and_keeps_unconnected_stops(nodes, edges):
 
 
 def test_rejects_missing_columns(nodes, edges):
-    with pytest.raises(ValueError, match="df_aggregated_edges is missing"):
+    with pytest.raises(ValueError, match=r"df_aggregated_edges: requires frequency"):
         build_transit_graph(nodes, edges.drop(columns=["frequency"]))
 
 
@@ -57,14 +57,14 @@ def test_rejects_edges_to_unknown_stops(nodes, edges):
 def test_rejects_duplicate_directed_connections(nodes, edges):
     edges = pd.concat([edges, edges.iloc[[0]]], ignore_index=True)
 
-    with pytest.raises(ValueError, match="duplicate directed connections"):
+    with pytest.raises(ValueError, match=r"df_aggregated_edges: .*duplicate keys: from_stop_id, to_stop_id"):
         build_transit_graph(nodes, edges)
 
 
 def test_rejects_duplicate_node_ids(nodes, edges):
     nodes.loc[1, "node_id"] = "A"
 
-    with pytest.raises(ValueError, match="Node IDs must be unique"):
+    with pytest.raises(ValueError, match=r"df_nodes: .*duplicate keys: node_id"):
         build_transit_graph(nodes, edges)
 
 
