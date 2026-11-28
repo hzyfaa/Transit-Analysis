@@ -13,12 +13,16 @@ The project is organized into stages that transform GTFS schedules into graph in
 | Data loading and validation | Load GTFS tables, preserve identifiers, and check required fields, relationships, and schedule values. | Implemented |
 | Service-date selection | Identify services and trips operating on a selected date. | Implemented |
 | Connection preparation | Build consecutive stop connections, aggregate scheduled frequencies, and export graph input tables. | Implemented |
-| Graph construction | Construct a directed network from the prepared stops and connections. | Planned |
-| Centrality analysis | Rank stops using degree, weighted degree, betweenness, and PageRank. | Planned |
+| Graph construction | Construct a directed network from the prepared stops and connections. | Implemented |
+| Centrality analysis | Rank stops using degree, weighted degree, betweenness, and PageRank. | Implemented (approximation experiments pending) |
 | Ranking evaluation | Compare centrality rankings and assess agreement between exact and approximate results. | Planned |
 | Connectivity experiments | Measure changes in connectivity following targeted and random removals. | Planned |
 | Scalability benchmarking | Measure runtime and memory usage as schedule workloads and graph sizes increase. | Planned |
 | Visualization and reporting | Present rankings, connectivity results, and computational performance. | Planned |
+
+The main command currently prepares graph inputs, constructs the directed graph, and calculates four stop rankings. Use `--skip-analysis` to run data preparation only.
+Centrality calculations use NetworkX, with project code preparing inputs and organizing results. Betweenness uses unweighted shortest paths, and PageRank ignores scheduled frequency. Weighted degree uses the `frequency` edge attribute.
+
 
 ## Structure
 
@@ -118,6 +122,8 @@ For example, `stops.txt` must be located at
 This snapshot uses `calendar_dates.txt` without `calendar.txt`.
 The project supports this arrangement.
 
+OVapi is supported by the shared data-preparation and graph-construction functions. Degree, weighted degree, PageRank, and sampled betweenness have also been checked on this snapshot.
+
 ## 3. Validate the datasets
 
 Run validation before processing a new or changed dataset.
@@ -138,21 +144,23 @@ These checks validate the requirements of this project, rather than
 every requirement of the GTFS specification. Validation is a separate
 step and is not automatically run by the main pipeline.
 
-## 4. Generate graph inputs
+## 4. Generate graph inputs only
 
 The following commands use November 9, 2026, which is covered by both
 project snapshots.
 
+The `--skip-analysis` option stops after data preparation, without constructing the NetworkX graph or calculating rankings.
+
 Calgary:
 
 ```bash
-uv run --locked python src/main.py --data-dir data/raw/CT_GTFS --date 2026-11-09 --output-dir data/processed/calgary
+uv run --locked python src/main.py --data-dir data/raw/CT_GTFS --date 2026-11-09 --output-dir data/processed/calgary --skip-analysis
 ```
 
 OVapi:
 
 ```bash
-uv run --locked python src/main.py --data-dir data/raw/OVAPI_GTFS --date 2026-11-09 --output-dir data/processed/ovapi
+uv run --locked python src/main.py --data-dir data/raw/OVAPI_GTFS --date 2026-11-09 --output-dir data/processed/ovapi --skip-analysis
 ```
 
 Each command creates a `2026-11-09` subfolder inside the specified
@@ -166,6 +174,47 @@ output directory containing:
 
 Frequency measures scheduled traversals, not passenger demand.
 
-Omitting `--output-dir` displays summary counts without saving files.
-Repeating a run with the same output directory and date replaces
-those output files.
+With `--skip-analysis`, omitting `--output-dir` displays preparation counts without saving files. Repeating a run with the same output directory and date replaces those output files.
+
+## 5. Calculate and save rankings
+
+Without `--skip-analysis`, the main command prepares the data, builds the graph, and calculates:
+
+- Degree: incoming, outgoing, and total connection counts.
+- Weighted degree: incoming, outgoing, and total scheduled traversal frequencies.
+- Exact betweenness: normalized scores based on shortest paths with the fewest edges.
+- PageRank: unweighted scores using a damping factor of 0.85.
+
+For Calgary:
+
+```bash
+uv run --locked python src/main.py --data-dir data/raw/CT_GTFS --date 2026-11-09 --results-dir outputs/results/calgary
+```
+
+The command prints the five highest-ranked stops for each measure and saves:
+
+```text
+outputs/results/calgary/2026-11-09/
+├── degree.csv
+├── weighted_degree.csv
+├── betweenness.csv
+└── pagerank.csv
+```
+
+Each file includes stop IDs, stop names, and the corresponding scores. Rankings are ordered by descending score, with stop ID used to order ties.
+
+The `--output-dir` and `--results-dir` options control separate outputs:
+
+| Option | Purpose |
+|---|---|
+| `--output-dir` | Save prepared node and connection tables. |
+| `--results-dir` | Save calculated ranking tables. |
+| `--skip-analysis` | Stop after data preparation. No rankings are calculated or saved. |
+
+Both output-directory options can be supplied in the same command. Omitting `--results-dir` still calculates and prints rankings but does not save ranking CSV files.
+
+Use separate results directories for different datasets. Repeating a run with the same results directory and date replaces the ranking files.
+
+The main command currently always uses exact betweenness when analysis is enabled. Full exact betweenness on OVapi has not yet been validated as part of the project workflow. Use the data-preparation-only command for its initial setup. Sampled betweenness experiments will be integrated separately.
+
+Generated ranking files under `outputs/results/` are not currently ignored by Git. Review them before staging changes and commit only results intentionally selected for the project.
