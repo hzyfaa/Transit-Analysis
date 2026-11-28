@@ -1,7 +1,8 @@
 import pandas as pd
 import pytest
+import math
 
-from main import run_data_pipeline, run_graph_analysis
+from main import main, run_data_pipeline, run_graph_analysis
 
 
 @pytest.fixture
@@ -129,3 +130,68 @@ def test_graph_analysis_builds_graph_from_pipeline_tables(gtfs_folder):
     assert pagerank.sum() == pytest.approx(1.0)
     assert pagerank["B"] == pytest.approx(pagerank["C"])
     assert pagerank["B"] > pagerank["A"]
+
+
+def test_main_saves_ranking_comparisons(gtfs_folder, tmp_path, monkeypatch):
+    # keep generated files in pytest's temporary directory
+    results_dir = tmp_path / "results"
+
+    # simulate a terminal command using the small GTFS fixture
+    # select top-2 (this fixture has only three active stops)
+    monkeypatch.setattr(
+        "sys.argv",
+        [
+            "main.py",
+            "--data-dir", str(gtfs_folder),
+            "--date", "2026-11-09",
+            "--results-dir", str(results_dir),
+            "--top-k", "2",
+        ],
+    )
+
+    main()
+
+    saved_dir = results_dir / "2026-11-09"
+    comparisons = pd.read_csv(saved_dir / "ranking_comparisons.csv")
+
+    expected_pairs = {
+        ("degree", "weighted_degree"),
+        ("degree", "betweenness"),
+        ("degree", "pagerank"),
+        ("weighted_degree", "betweenness"),
+        ("weighted_degree", "pagerank"),
+        ("betweenness", "pagerank"),
+    }
+
+    assert len(comparisons) == 6
+    assert set(zip(
+        comparisons["measure_1"],
+        comparisons["measure_2"],
+    )) == expected_pairs
+    # every comparison must record the full stop count and requested k
+    assert comparisons["n_stops"].eq(3).all()
+    assert comparisons["k"].eq(2).all()
+
+    indexed = comparisons.set_index(["measure_1", "measure_2"])
+    degree_comparison = indexed.loc[("degree", "weighted_degree")]
+
+    # degree scores are [2, 1, 1], weighted degree scores are [3, 2, 1]
+    # two pairs agree and one is tied only in degree, giving sqrt(2/3)
+    # both top-2 selections contain A and B
+    assert degree_comparison["kendall_tau_b"] == pytest.approx(
+        math.sqrt(2 / 3)
+    )
+    assert degree_comparison["top_k_overlap"] == pytest.approx(1.0)
+
+    # constant betweenness scores make correlation undefined
+    # confirm that exporting and reading the CSV preserves this as NaN
+    involves_betweenness = (
+            comparisons["measure_1"].eq("betweenness")
+            | comparisons["measure_2"].eq("betweenness")
+    )
+    assert comparisons.loc[
+        involves_betweenness, "kendall_tau_b"
+    ].isna().all()
+    # adding comparison output must preserve the existing ranking exports
+    for measure in ["degree", "weighted_degree", "betweenness", "pagerank"]:
+        assert (saved_dir / f"{measure}.csv").is_file()

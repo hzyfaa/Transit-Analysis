@@ -15,7 +15,7 @@ The project is organized into stages that transform GTFS schedules into graph in
 | Connection preparation | Build consecutive stop connections, aggregate scheduled frequencies, and export graph input tables. | Implemented |
 | Graph construction | Construct a directed network from the prepared stops and connections. | Implemented |
 | Centrality analysis | Rank stops using degree, weighted degree, betweenness, and PageRank. | Implemented (approximation experiments pending) |
-| Ranking evaluation | Compare centrality rankings and assess agreement between exact and approximate results. | Planned |
+| Ranking evaluation | Compare centrality rankings using Kendall’s tau-b and top-k overlap. | Implemented for centrality pairs (approximation experiments pending) |
 | Connectivity experiments | Measure changes in connectivity following targeted and random removals. | Planned |
 | Scalability benchmarking | Measure runtime and memory usage as schedule workloads and graph sizes increase. | Planned |
 | Visualization and reporting | Present rankings, connectivity results, and computational performance. | Planned |
@@ -62,6 +62,16 @@ Transit-Analysis/
 ```
 
 The date-specific tables under `data/processed/calgary/` and `data/processed/ovapi/` are generated locally and excluded from Git.
+
+`ranking_comparisons.csv` contains all six pairs of centrality measures,
+including the number of stops, selected k, Kendall’s tau-b, and top-k
+overlap. Tau-b compares scores across all stops while accounting for
+ties. Top-k overlap is the proportion of shared stops in the two
+top-k selections.
+
+Use `--top-k` to select k (default: 50). Ties at the selection boundary
+are broken by ascending string stop ID. Undefined correlations are
+saved as `NaN`. The comparison table is also printed to the terminal.
 
 ## 1. Set up the project
 
@@ -210,6 +220,7 @@ The `--output-dir` and `--results-dir` options control separate outputs:
 | `--output-dir` | Save prepared node and connection tables. |
 | `--results-dir` | Save calculated ranking tables. |
 | `--skip-analysis` | Stop after data preparation. No rankings are calculated or saved. |
+| `--top-k` | Number of stops in each top-k selection. Defaults to 50 (must be between 1 and the number of active stops). |
 
 Both output-directory options can be supplied in the same command. Omitting `--results-dir` still calculates and prints rankings but does not save ranking CSV files.
 

@@ -7,6 +7,7 @@ agreement between rankings.
 import numpy as np
 import pandas as pd
 from scipy.stats import kendalltau
+from itertools import combinations
 
 
 def _prepare_scores(df_ranking, score_column):
@@ -170,3 +171,35 @@ def compare_rankings(df_ranking_1,
         "kendall_tau_b": tau,
         "top_k_overlap": overlap,
     }
+
+
+def compare_all_rankings(rankings, *, score_columns, k=50):
+    """
+    Compare every distinct pair of ranking measures.
+
+    rankings maps measure names to ranking DataFrames.
+    score_columns maps those same names to their score columns.
+    """
+    if set(rankings) != set(score_columns):
+        raise ValueError("Ranking names must match the score-column mapping.")
+
+    if len(rankings) < 2:
+        raise ValueError("At least two rankings are required.")
+
+    rows = []
+
+    for measure_1, measure_2 in combinations(score_columns, 2):
+        comparison = compare_rankings(
+            rankings[measure_1],
+            rankings[measure_2],
+            k=k,
+            score_column_1=score_columns[measure_1],
+            score_column_2=score_columns[measure_2],
+        )
+        rows.append({
+            "measure_1": measure_1,
+            "measure_2": measure_2,
+            **comparison,
+        })
+
+    return pd.DataFrame(rows)
