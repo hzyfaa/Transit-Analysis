@@ -22,6 +22,14 @@ from graph.build_graph import build_transit_graph
 from algorithms.degree import calculate_degree, calculate_weighted_degree
 from algorithms.betweenness import calculate_betweenness
 from algorithms.pagerank import calculate_pagerank
+from evaluation.ranking_comparison import compare_all_rankings
+
+RANKING_SCORE_COLUMNS = {
+    "degree": "total_degree",
+    "weighted_degree": "weighted_total_degree",
+    "betweenness": "betweenness",
+    "pagerank": "pagerank",
+}
 
 
 def run_data_pipeline(data_dir, service_date):
@@ -148,6 +156,13 @@ def main():
         action="store_true",
         help="Only prepare the graph input tables (for very large datasets).",
     )
+    parser.add_argument(
+        "--top-k",
+        type=int,
+        default=50,
+        help="Number of top-ranked stops to compare (default: 50).",
+    )
+
     cli_args = ["--date", input("Enter service date (YYYY-MM-DD): ")] if "ipykernel" in sys.modules else None
     args = parser.parse_args(cli_args)
 
@@ -178,9 +193,21 @@ def main():
     if args.skip_analysis:
         return
 
+    if not 1 <= args.top_k <= len(nodes):
+        parser.error(
+            f"--top-k must be between 1 and the number of active stops "
+            f"({len(nodes)})."
+        )
+
     print("Building the graph and calculating rankings...")
     print("exact betweenness takes about a minute for Calgary")
     graph, rankings = run_graph_analysis(nodes, edges)
+
+    comparisons = compare_all_rankings(
+        rankings,
+        score_columns=RANKING_SCORE_COLUMNS,
+        k=args.top_k,
+    )
 
     print(f"Graph nodes: {graph.number_of_nodes():,}")
     print(f"Graph edges: {graph.number_of_edges():,}")
@@ -195,6 +222,9 @@ def main():
         for row in df_ranking.head(5).itertuples(index=False):
             print(f"  {row.stop_id} ({names[row.stop_id]}): {row[-1]:.4g}")
 
+    print(f"\nRanking comparisons (top {args.top_k} stops):")
+    print(comparisons.to_string(index=False))
+
     if args.results_dir is not None:
         results_dir = args.results_dir / service_date
         results_dir.mkdir(parents=True, exist_ok=True)
@@ -206,7 +236,13 @@ def main():
             )
             ranking_table.to_csv(results_dir / f"{measure}.csv", index=False)
 
-        print(f"Saved rankings to: {results_dir.resolve()}")
+        comparisons.to_csv(
+            results_dir / "ranking_comparisons.csv",
+            index=False,
+            na_rep="NaN",
+        )
+
+        print(f"Saved rankings and comparisons to: {results_dir.resolve()}")
 
 if __name__ == "__main__":
     main()
