@@ -14,7 +14,7 @@ The project is organized into stages that transform GTFS schedules into graph in
 | Service-date selection | Identify services and trips operating on a selected date. | Implemented |
 | Connection preparation | Build consecutive stop connections, aggregate scheduled frequencies, and export graph input tables. | Implemented |
 | Graph construction | Construct a directed network from the prepared stops and connections. | Implemented |
-| Centrality analysis | Rank stops using degree, weighted degree, betweenness, and PageRank. | Implemented (approximation experiments pending) |
+| Centrality analysis | Rank stops using degree, weighted degree, betweenness, and PageRank. | Implemented |
 | Ranking evaluation | Compare centrality rankings using Kendall’s tau-b and top-k overlap. | Implemented for centrality pairs (approximation experiments pending) |
 | Connectivity experiments | Measure changes in connectivity following targeted and random removals. | Planned |
 | Scalability benchmarking | Measure runtime and memory usage as schedule workloads and graph sizes increase. | Planned |
@@ -226,6 +226,26 @@ Both output-directory options can be supplied in the same command. Omitting `--r
 
 Use separate results directories for different datasets. Repeating a run with the same results directory and date replaces the ranking files.
 
-The main command currently always uses exact betweenness when analysis is enabled. Full exact betweenness on OVapi has not yet been validated as part of the project workflow. Use the data-preparation-only command for its initial setup. Sampled betweenness experiments will be integrated separately.
+The main command currently always uses exact betweenness when analysis is enabled. Full exact betweenness on OVapi has not yet been validated as part of the project workflow. Use the data-preparation-only command for its initial setup. Sampled-betweenness experiments can be run separately using the command below.
 
-Generated ranking files under `outputs/results/` are not currently ignored by Git. Review them before staging changes and commit only results intentionally selected for the project.
+## 6. Evaluate approximate betweenness
+
+Use prepared graph inputs and exact betweenness scores from the same
+dataset snapshot and service date.
+
+```bash
+uv run --locked python src/run_approximation.py --graph-input-dir data/processed/calgary/2026-11-09 --exact-ranking outputs/results/calgary/2026-11-09/betweenness.csv --output-file outputs/results/calgary/2026-11-09/approximation.csv --sample-sizes 50 100 250 500 --seeds 0 1 2 --top-k 50
+```
+This produces one row per sample-size/seed combination, recording
+Kendall’s tau-b, top-k overlap, graph size, sample fraction, and elapsed
+approximation time.
+
+* `--sample-sizes` controls the number of source stops sampled.
+* `--top-k` controls how many highest-ranked stops are compared.
+* Fixed seeds support reproducible sampled results for the same graph
+construction and software environment.
+
+Timing includes approximate-betweenness calculation and ranking-table
+construction. It excludes data loading, graph construction, exact
+betweenness calculation, and ranking comparison. Memory usage is not
+measured here.
