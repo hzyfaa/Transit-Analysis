@@ -16,7 +16,7 @@ The project is organized into stages that transform GTFS schedules into graph in
 | Graph construction | Construct a directed network from the prepared stops and connections. | Implemented |
 | Centrality analysis | Rank stops using degree, weighted degree, betweenness, and PageRank. | Implemented |
 | Ranking evaluation | Compare centrality rankings using Kendall’s tau-b and top-k overlap. | Implemented |
-| Connectivity experiments | Measure changes in connectivity following targeted and random removals. | Planned |
+| Connectivity experiments | Measure changes in connectivity following targeted and random removals. | Implemented |
 | Scalability benchmarking | Measure runtime and memory usage as schedule workloads and graph sizes increase. | Planned |
 | Visualization and reporting | Present rankings, connectivity results, and computational performance. | Planned |
 
@@ -249,3 +249,39 @@ Timing includes approximate-betweenness calculation and ranking-table
 construction. It excludes data loading, graph construction, exact
 betweenness calculation, and ranking comparison. Memory usage is not
 measured here.
+
+## 7. Run connectivity experiments
+
+Use prepared graph inputs and the saved ranking tables from the same
+dataset snapshot and service date.
+
+```bash
+uv run --locked python src/run_connectivity.py --graph-input-dir data/processed/calgary/2026-11-09 --rankings-dir outputs/results/calgary/2026-11-09 --output-dir outputs/results/calgary/2026-11-09 --removal-percentages 0 1 2 5 10 20 --trials 20 --seed 0
+```
+
+For each ranking, the highest-ranked stops are removed (rankings are fixed
+from the original graph and are not recalculated). The same numbers of
+randomly selected stops are removed as a baseline. After each removal, the
+size of the largest strongly connected component (SCC) is recorded.
+
+* `--removal-percentages` controls how many stops are removed
+  (default: 0 1 2 5 10 20).
+* `--trials` sets the number of random-removal trials (default: 20).
+* `--seed` sets the first random seed. Trial t uses seed + t, so results can
+  be reproduced.
+* `--measures` selects the rankings used for targeted removals (default:
+  degree, weighted_degree, betweenness, pagerank). Each needs a
+  `<name>.csv` file in `--rankings-dir`.
+
+The command saves:
+
+| File | Contents |
+|---|---|
+| `connectivity.csv` | One row per method, removal fraction, and trial, including the seed, the largest SCC size, and `retained_fraction`. |
+| `connectivity_summary.csv` | The average, spread (standard deviation), minimum, and maximum `retained_fraction` for each method and removal fraction. |
+
+`retained_fraction` is the largest SCC after removal divided by the largest
+SCC of the original graph. Ranking-based removals are deterministic, so they
+have a single trial and no spread. Ties in a ranking are broken by ascending
+string stop ID, which means that the stops removed from a large group of
+tied scores (common with degree) are chosen by stop ID rather than importance.
