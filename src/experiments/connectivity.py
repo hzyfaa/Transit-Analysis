@@ -24,23 +24,32 @@ def calculate_largest_scc(graph):
     return max((len(component) for component in components), default=0)
 
 
-def simulate_stop_removals(graph, rankings, removal_fractions, methods, trials=1, seed=None):
+def simulate_stop_removals(graph,
+                           rankings,
+                           removal_fractions,
+                           methods,
+                           trials=1,
+                           seed=None,
+                           *,
+                           score_columns=None, ):
     """
     Inputs:
         graph: NetworkX directed graph representing the transit network.
         rankings: Dictionary containing stop rankings for each removal method.
-        removal_fractions: Percentages of stops to remove during each experiment.
+        removal_fractions: Fractions of stops to remove, between 0 and 1.
         methods: Removal strategies, such as degree, betweenness, and random.
         trials: Number of random trials to perform for each experiment.
         seed: Random seed used for reproducibility.
+        score_columns: Optional mapping from removal methods to score columns.
+            Defaults to the project's four centrality score columns.
 
     Returns:
         df_connectivity: DataFrame containing removal methods, removal percentages, and largest SCC sizes.
 
     Notes:
         removal_fractions are between 0 and 1, so 0.05 removes 5% of the stops.
-        Ranked methods remove the highest scores first. The score is the last
-        column of the ranking table and ties are broken by stop_id.
+        Ranked methods remove the highest scores first, using explicitly
+        selected score columns. Ties are broken by ascending string stop ID.
         Rankings are made on the original graph and are not recalculated.
         Trial number t of the "random" method uses the seed (seed + t).
     """
@@ -57,6 +66,17 @@ def simulate_stop_removals(graph, rankings, removal_fractions, methods, trials=1
     if trials < 1:
         raise ValueError("At least one trial is required.")
 
+    if score_columns is None:
+        score_columns = {
+            "degree": "total_degree",
+            "weighted_degree": "weighted_total_degree",
+            "betweenness": "betweenness",
+            "pagerank": "pagerank",
+        }
+
+    # validate and prepare each targeted removal order before any trials
+    removal_orders = {}
+
     for method in methods:
         if method == "random":
             continue
@@ -64,8 +84,56 @@ def simulate_stop_removals(graph, rankings, removal_fractions, methods, trials=1
         if method not in rankings:
             raise ValueError(f"No ranking was given for method: {method}")
 
-        if set(rankings[method]["stop_id"]) != set(graph.nodes):
-            raise ValueError(f"Ranking '{method}' must contain the graph's stop IDs.")
+        if method not in score_columns:
+            raise ValueError(f"No score column was given for method: {method}")
+
+        score_column = score_columns[method]
+        if score_column == "stop_id":
+            raise ValueError("The score column must differ from stop_id.")
+
+        df_ranking = rankings[method]
+        missing = {"stop_id", score_column} - set(df_ranking.columns)
+
+        if missing:
+            raise ValueError(
+                f"Ranking '{method}' is missing columns: {sorted(missing)}"
+            )
+
+        stop_ids = df_ranking["stop_id"]
+
+        valid_ids = stop_ids.map(
+            lambda value: isinstance(value, str) and bool(value.strip())
+        )
+        if not valid_ids.all():
+            raise ValueError(
+                f"Ranking '{method}' must contain non-empty string stop IDs."
+            )
+
+        if not stop_ids.is_unique:
+            raise ValueError(
+                f"Ranking '{method}' contains duplicate stop IDs."
+            )
+
+        if set(stop_ids) != set(graph.nodes):
+            raise ValueError(
+                f"Ranking '{method}' must contain the graph's stop IDs."
+            )
+
+        scores = pd.to_numeric(df_ranking[score_column], errors="coerce")
+        values = scores.to_numpy(dtype=float, na_value=np.nan)
+
+        if not np.isfinite(values).all():
+            raise ValueError(
+                f"Ranking '{method}' must contain finite numeric scores."
+            )
+
+        # work on a copy so validation and sorting preserve the caller's table
+        ordered = df_ranking[["stop_id", score_column]].copy()
+        ordered[score_column] = values
+        removal_orders[method] = ordered.sort_values(
+            [score_column, "stop_id"],
+            ascending=[False, True],
+        )["stop_id"].tolist()
 
     rows = []
 
@@ -83,13 +151,7 @@ def simulate_stop_removals(graph, rankings, removal_fractions, methods, trials=1
                 removal_order = list(graph.nodes)
                 np.random.default_rng(trial_seed).shuffle(removal_order)
             else:
-                df_ranking = rankings[method]
-                score_column = df_ranking.columns[-1]
-
-                # highest score goes first, the lower stop_id wins a tie
-                removal_order = df_ranking.sort_values(
-                    [score_column, "stop_id"], ascending=[False, True]
-                )["stop_id"].tolist()
+                removal_order = removal_orders[method]
 
             for fraction in removal_fractions:
                 stops_removed = int(round(fraction * n_stops))
