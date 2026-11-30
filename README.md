@@ -15,7 +15,7 @@ The project is organized into stages that transform GTFS schedules into graph in
 | Connection preparation | Build consecutive stop connections, aggregate scheduled frequencies, and export graph input tables. | Implemented |
 | Graph construction | Construct a directed network from the prepared stops and connections. | Implemented |
 | Centrality analysis | Rank stops using degree, weighted degree, betweenness, and PageRank. | Implemented |
-| Ranking evaluation | Compare centrality rankings using Kendall’s tau-b and top-k overlap. | Implemented for centrality pairs (approximation experiments pending) |
+| Ranking evaluation | Compare centrality rankings using Kendall’s tau-b and top-k overlap. | Implemented |
 | Connectivity experiments | Measure changes in connectivity following targeted and random removals. | Planned |
 | Scalability benchmarking | Measure runtime and memory usage as schedule workloads and graph sizes increase. | Planned |
 | Visualization and reporting | Present rankings, connectivity results, and computational performance. | Planned |
