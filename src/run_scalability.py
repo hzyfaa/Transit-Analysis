@@ -1,0 +1,127 @@
+"""Run scalability experiments on growing workloads of one service date."""
+
+import argparse
+from pathlib import Path
+
+import pandas as pd
+
+from data_processing.load_gtfs import DATA_DIR
+from experiments.scalability import (
+    generate_workloads,
+    load_active_schedule,
+    run_scalability_experiments,
+)
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(
+        description="Measure runtime and memory as the schedule workload grows."
+    )
+    parser.add_argument("--data-dir", type=Path, default=DATA_DIR)
+    parser.add_argument("--date", required=True, help="Service date (YYYY-MM-DD).")
+    parser.add_argument(
+        "--dataset-name",
+        help="Label stored in the results (default: the dataset folder name)."
+    )
+    parser.add_argument("--output-file", type=Path, required=True)
+    parser.add_argument(
+        "--fractions",
+        type=float,
+        nargs="+",
+        default=[0.1, 0.25, 0.5, 0.75, 1.0],
+        help="Fraction of the trips (or routes) in each workload."
+    )
+    parser.add_argument(
+        "--select-by",
+        choices=["trips", "routes"],
+        default="trips",
+        help="Sample trips, or whole routes with all of their trips."
+    )
+    parser.add_argument(
+        "--runs",
+        type=int,
+        default=3,
+        help="How many times each stage is run (default: 3)."
+    )
+    parser.add_argument("--seed", type=int, default=0)
+    parser.add_argument(
+        "--betweenness-sample-size",
+        type=int,
+        default=100,
+        help="Source stops used for approximate betweenness (default: 100)."
+    )
+    parser.add_argument(
+        "--exact-betweenness-max-nodes",
+        type=int,
+        default=10000,
+        help="Skip exact betweenness above this many stops (default: 10000)."
+    )
+    parser.add_argument(
+        "--max-seconds",
+        type=float,
+        help="Mark stages that take longer than this."
+    )
+    parser.add_argument(
+        "--max-memory-mb",
+        type=float,
+        help="Mark stages that use more peak memory than this."
+    )
+    args = parser.parse_args(argv)
+
+    dataset_name = args.dataset_name or args.data_dir.name
+
+    trips, stop_times, stops = load_active_schedule(args.data_dir, args.date)
+
+    print(f"Dataset: {dataset_name}")
+    print(f"Service date: {args.date}")
+    print(f"Active trips: {len(trips):,}")
+    print(f"Schedule records (stop times): {len(stop_times):,}")
+    print(f"Workloads: {sorted(args.fractions)} of the {args.select_by}")
+
+    tables = []
+
+    for fraction in sorted(args.fractions):
+        # one workload at a time uses less memory on big datasets
+        # the same seed always picks the same trips or routes
+        workloads = generate_workloads(
+            stop_times,
+            trips,
+            [fraction],
+            seed=args.seed,
+            select_by=args.select_by
+        )
+
+        tables.append(run_scalability_experiments(
+            workloads,
+            stops,
+            dataset_name=dataset_name,
+            runs=args.runs,
+            betweenness_sample_size=args.betweenness_sample_size,
+            seed=args.seed,
+            exact_betweenness_max_nodes=args.exact_betweenness_max_nodes,
+            max_seconds=args.max_seconds,
+            max_memory_mb=args.max_memory_mb
+        ))
+
+        print(f"Finished workload {fraction}")
+
+    df_scalability = pd.concat(tables, ignore_index=True)
+
+    args.output_file.parent.mkdir(parents=True, exist_ok=True)
+    df_scalability.to_csv(args.output_file, index=False)
+
+    print(df_scalability[[
+        "workload_size",
+        "n_stop_times",
+        "n_nodes",
+        "n_edges",
+        "stage",
+        "status",
+        "median_seconds",
+        "peak_memory_mb",
+    ]].round(3).to_string(index=False))
+    print(f"Saved scalability results to: {args.output_file.resolve()}")
+
+
+if __name__ == "__main__":
+    main()
