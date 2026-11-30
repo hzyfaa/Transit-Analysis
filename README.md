@@ -17,7 +17,7 @@ The project is organized into stages that transform GTFS schedules into graph in
 | Centrality analysis | Rank stops using degree, weighted degree, betweenness, and PageRank. | Implemented |
 | Ranking evaluation | Compare centrality rankings using Kendall’s tau-b and top-k overlap. | Implemented for centrality pairs (approximation experiments pending) |
 | Connectivity experiments | Measure changes in connectivity following targeted and random removals. | Implemented |
-| Scalability benchmarking | Measure runtime and memory usage as schedule workloads and graph sizes increase. | Planned |
+| Scalability benchmarking | Measure runtime and memory usage as schedule workloads and graph sizes increase. | Implemented |
 | Visualization and reporting | Present rankings, connectivity results, and computational performance. | Planned |
 
 The main command currently prepares graph inputs, constructs the directed graph, and calculates four stop rankings. Use `--skip-analysis` to run data preparation only.
@@ -285,3 +285,64 @@ SCC of the original graph. Ranking-based removals are deterministic, so they
 have a single trial and no spread. Ties in a ranking are broken by ascending
 string stop ID, which means that the stops removed from a large group of
 tied scores (common with degree) are chosen by stop ID rather than importance.
+
+## 8. Run scalability experiments
+
+Scalability experiments process progressively larger workloads taken from one
+service date, and measure each pipeline stage separately. Run a small pilot
+first to see how long a dataset takes, then set limits for the full run.
+
+Pilot (one run, three workloads, no exact betweenness):
+
+```bash
+uv run --locked python src/run_scalability.py --data-dir data/raw/CT_GTFS --date 2026-11-09 --output-file outputs/results/calgary/2026-11-09/scalability_pilot.csv --fractions 0.1 0.5 1.0 --runs 1 --exact-betweenness-max-nodes 0
+```
+
+Full experiment, once with sampled trips and once with sampled routes:
+
+```bash
+uv run --locked python src/run_scalability.py --data-dir data/raw/CT_GTFS --date 2026-11-09 --output-file outputs/results/calgary/2026-11-09/scalability_trips.csv --select-by trips --runs 3
+uv run --locked python src/run_scalability.py --data-dir data/raw/CT_GTFS --date 2026-11-09 --output-file outputs/results/calgary/2026-11-09/scalability_routes.csv --select-by routes --runs 3
+```
+
+* `--select-by trips` keeps a fraction of the trips. This adds schedule
+  records without adding many stops or connections, which separates workload
+  growth from graph growth.
+* `--select-by routes` keeps a fraction of the routes with all of their trips,
+  so the numbers of stops and connections grow as well.
+* `--fractions` sets the workload sizes (default: 0.1 0.25 0.5 0.75 1.0). Smaller
+  workloads are always contained in larger ones for the same `--seed`.
+* `--runs` repeats every stage (default: 3). The median and the range of the
+  timings are reported.
+* `--betweenness-sample-size` sets the source stops used for approximate
+  betweenness (default: 100).
+* `--exact-betweenness-max-nodes` skips exact betweenness for larger graphs
+  (default: 10000). Use 0 to skip it completely. Exact betweenness is by far
+  the slowest stage (about a minute per run for Calgary).
+* `--max-seconds` and `--max-memory-mb` mark stages that go over a limit in the
+  `exceeded_limit` column. Choose them after the pilot run.
+
+Each row of the output file describes one stage of one workload:
+
+| Column | Contents |
+|---|---|
+| `workload_size` | Fraction of the trips (or routes) in the workload. |
+| `n_trips`, `n_stop_times` | Number of trips and schedule records. |
+| `n_traversals`, `n_nodes`, `n_edges` | Scheduled connections, stops, and unique directed connections. |
+| `largest_scc_size` | Stops in the largest strongly connected component. |
+| `stage`, `status` | Pipeline stage, and whether it ran or was skipped. |
+| `betweenness_sample_size`, `seed` | Settings used for approximate betweenness. |
+| `runs`, `median_seconds`, `min_seconds`, `max_seconds` | Number of repeats and their timings. |
+| `peak_memory_mb` | Highest memory used by the whole Python process (measured with psutil). |
+| `memory_increase_mb` | How far that peak rose above the memory in use before the stage started. |
+| `exceeded_limit` | Whether the stage went over `--max-seconds` or `--max-memory-mb`. |
+
+The stages are `data_preparation` (connections and aggregation, not file
+reading), `graph_construction`, `degree`, `weighted_degree`, `pagerank`,
+`approx_betweenness`, and `exact_betweenness`.
+
+Memory is measured for the whole process, which also holds the loaded dataset,
+and Python often reuses memory it has already been given. For small workloads
+`memory_increase_mb` can therefore be close to zero. Compare memory between
+workloads rather than reading single values, and use the same computer and
+software environment for all runs.
