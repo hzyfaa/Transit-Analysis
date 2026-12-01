@@ -24,9 +24,6 @@ from algorithms.betweenness import calculate_betweenness
 from algorithms.pagerank import calculate_pagerank
 from evaluation.ranking_comparison import compare_all_rankings
 
-from experiments.connectivity import simulate_stop_removals
-from visualization.connectivity import plot_connectivity
-
 RANKING_SCORE_COLUMNS = {
     "degree": "total_degree",
     "weighted_degree": "weighted_total_degree",
@@ -117,28 +114,14 @@ def run_graph_analysis(df_nodes, df_aggregated_edges):
 
 def run_experiments(graph, rankings):
     """
-    Runs the stop-removal connectivity experiment.
+    Inputs:
+        graph: NetworkX directed transit graph.
+        rankings: Dictionary containing the centrality rankings.
 
     Returns:
-        DataFrame containing connectivity results.
+        experiment_results: Dictionary containing connectivity, approximation,
+        and benchmarking results.
     """
-    removal_fractions = [
-        0.0, 0.05, 0.10, 0.20, 0.30, 0.40,
-        0.50, 0.60, 0.70, 0.80, 0.90, 1.0,
-    ]
-
-    methods = ["degree", "betweenness", "pagerank", "random"]
-
-    df_connectivity = simulate_stop_removals(
-        graph=graph,
-        rankings=rankings,
-        removal_fractions=removal_fractions,
-        methods=methods,
-        trials=10,
-        seed=42,
-    )
-
-    return df_connectivity
 
 
 def main():
@@ -242,12 +225,6 @@ def main():
     print(f"\nRanking comparisons (top {args.top_k} stops):")
     print(comparisons.to_string(index=False))
 
-    print("\nRunning connectivity experiment...")
-    df_connectivity = run_experiments(graph, rankings)
-
-    print("\nConnectivity experiment summary:")
-    print(df_connectivity.head(20).to_string(index=False))
-
     if args.results_dir is not None:
         results_dir = args.results_dir / service_date
         results_dir.mkdir(parents=True, exist_ok=True)
@@ -259,38 +236,10 @@ def main():
             )
             ranking_table.to_csv(results_dir / f"{measure}.csv", index=False)
 
-            comparisons.to_csv(
+        comparisons.to_csv(
             results_dir / "ranking_comparisons.csv",
             index=False,
             na_rep="NaN",
-        )
-
-        # Save connectivity experiment results
-        df_connectivity.to_csv(
-            results_dir / "connectivity_results.csv",
-            index=False,
-        )
-
-        # Save connectivity visualization
-        connectivity_plot_path = (
-            results_dir / "connectivity_plot.png"
-        )
-
-        fig = plot_connectivity(
-            df_connectivity,
-            output_path=connectivity_plot_path,
-        )
-
-        import matplotlib.pyplot as plt
-        plt.close(fig)
-
-        print(
-            f"Saved connectivity results to: "
-            f"{(results_dir / 'connectivity_results.csv').resolve()}"
-        )
-        print(
-            f"Saved connectivity plot to: "
-            f"{connectivity_plot_path.resolve()}"
         )
 
         print(f"Saved rankings and comparisons to: {results_dir.resolve()}")
