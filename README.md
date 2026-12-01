@@ -17,8 +17,8 @@ The project is organized into stages that transform GTFS schedules into graph in
 | Centrality analysis | Rank stops using degree, weighted degree, betweenness, and PageRank. | Implemented |
 | Ranking evaluation | Compare centrality rankings using Kendall’s tau-b and top-k overlap. | Implemented |
 | Connectivity experiments | Measure changes in connectivity following targeted and random removals. | Implemented |
-| Scalability benchmarking | Measure runtime and memory usage as schedule workloads and graph sizes increase. | Implemented |
-| Visualization and reporting | Present rankings, connectivity results, and computational performance. | Implemented |
+| Scalability benchmarking | Measure runtime and memory usage as schedule workloads and graph sizes increase. | Planned |
+| Visualization and reporting | Present rankings, connectivity results, and computational performance. | Planned |
 
 The main command currently prepares graph inputs, constructs the directed graph, and calculates four stop rankings. Use `--skip-analysis` to run data preparation only.
 Centrality calculations use NetworkX, with project code preparing inputs and organizing results. Betweenness uses unweighted shortest paths, and PageRank ignores scheduled frequency. Weighted degree uses the `frequency` edge attribute.
