@@ -20,7 +20,7 @@ from data_processing.build_connections import (
 )
 from graph.build_graph import build_transit_graph
 from algorithms.degree import calculate_degree, calculate_weighted_degree
-from algorithms.betweenness import calculate_betweenness
+from algorithms.betweenness import calculate_betweenness, calculate_approx_betweenness
 from algorithms.pagerank import calculate_pagerank
 from evaluation.ranking_comparison import compare_all_rankings
 
@@ -90,7 +90,7 @@ def run_data_pipeline(data_dir, service_date):
     return nodes, trip_connections, aggregated_edges
 
 
-def run_graph_analysis(df_nodes, df_aggregated_edges):
+def run_graph_analysis(df_nodes, df_aggregated_edges, betweenness_sample_size=None, betweenness_seed=0):
     """
     Inputs:
         df_nodes: DataFrame containing processed stop information.
@@ -99,15 +99,27 @@ def run_graph_analysis(df_nodes, df_aggregated_edges):
     Returns:
         graph: NetworkX directed transit graph.
         rankings: Dictionary containing the degree, betweenness, and PageRank results.
+
+    Notes:
+        Exact betweenness is calculated unless betweenness_sample_size is given.
+        Then sampled betweenness is used instead, saved as "approx_betweenness"
+        so it is not confused with the exact scores.
     """
     graph = build_transit_graph(df_nodes, df_aggregated_edges)
 
     rankings = {
         "degree": calculate_degree(graph),
         "weighted_degree": calculate_weighted_degree(graph),
-        "betweenness": calculate_betweenness(graph),
-        "pagerank": calculate_pagerank(graph),
     }
+
+    if betweenness_sample_size is None:
+        rankings["betweenness"] = calculate_betweenness(graph)
+    else:
+        rankings["approx_betweenness"] = calculate_approx_betweenness(
+            graph, betweenness_sample_size, betweenness_seed
+        )
+
+    rankings["pagerank"] = calculate_pagerank(graph)
 
     return graph, rankings
 
@@ -144,7 +156,8 @@ def main():
     parser.add_argument(
         "--output-dir",
         type=Path,
-        help="Optional output base folder. A service-date subfolder is added.",
+        help="Output base folder. A service-date subfolder is added. "
+             "If only --results-dir is given, this is data/processed/<name of the results folder>.",
     )
     parser.add_argument(
         "--results-dir",
@@ -163,8 +176,25 @@ def main():
         help="Number of top-ranked stops to compare (default: 50).",
     )
 
+    parser.add_argument(
+        "--betweenness-sample-size",
+        type=int,
+        help="Use sampled betweenness from this many source stops instead of exact "
+             "betweenness (for very large datasets).",
+    )
+    parser.add_argument(
+        "--betweenness-seed",
+        type=int,
+        default=0,
+        help="Random seed for sampled betweenness (default: 0).",
+    )
+
     cli_args = ["--date", input("Enter service date (YYYY-MM-DD): ")] if "ipykernel" in sys.modules else None
     args = parser.parse_args(cli_args)
+
+    # the experiment scripts read the graph tables, so save them whenever results are saved
+    if args.output_dir is None and args.results_dir is not None:
+        args.output_dir = Path("data/processed") / args.results_dir.name
 
     service_date = args.date.isoformat()
     nodes, connections, edges = run_data_pipeline(
@@ -199,13 +229,33 @@ def main():
             f"({len(nodes)})."
         )
 
+    if args.betweenness_sample_size is not None and args.betweenness_sample_size < 1:
+        parser.error("--betweenness-sample-size must be at least 1.")
+
     print("Building the graph and calculating rankings...")
-    print("exact betweenness takes about a minute for Calgary")
-    graph, rankings = run_graph_analysis(nodes, edges)
+
+    if args.betweenness_sample_size is None:
+        print("exact betweenness takes about a minute for Calgary")
+    else:
+        print(
+            f"Using sampled betweenness from {args.betweenness_sample_size} source stops "
+            f"(seed {args.betweenness_seed})"
+        )
+
+    graph, rankings = run_graph_analysis(
+        nodes, edges, args.betweenness_sample_size, args.betweenness_seed
+    )
+
+    # the sampled scores use the name approx_betweenness
+    score_columns = dict(RANKING_SCORE_COLUMNS)
+
+    if args.betweenness_sample_size is not None:
+        del score_columns["betweenness"]
+        score_columns["approx_betweenness"] = "approx_betweenness"
 
     comparisons = compare_all_rankings(
         rankings,
-        score_columns=RANKING_SCORE_COLUMNS,
+        score_columns=score_columns,
         k=args.top_k,
     )
 
