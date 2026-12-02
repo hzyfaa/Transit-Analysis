@@ -145,6 +145,8 @@ def run_scalability_experiments(
         exact_betweenness_max_nodes=10000,
         max_seconds=None,
         max_memory_mb=None,
+        show_progress=False,
+        exact_runs=1,
 ):
     """
     Inputs:
@@ -157,7 +159,9 @@ def run_scalability_experiments(
     Notes:
         Every workload goes through these stages: data_preparation,
         graph_construction, degree, weighted_degree, pagerank,
-        approx_betweenness and exact_betweenness. Each stage is repeated "runs" times.
+        approx_betweenness and exact_betweenness. Each stage is repeated "runs" times,
+        except exact betweenness, which is repeated exact_runs times because
+        it is far slower than the other stages.
         Exact betweenness is skipped when the graph has more than
         exact_betweenness_max_nodes stops, and the row says it was skipped.
         exceeded_limit is True for a stage slower than max_seconds or using
@@ -170,12 +174,23 @@ def run_scalability_experiments(
         stop_times = workload["stop_times"]
 
         # these two stages pass their results on, so they are measured one by one
+        if show_progress:
+            print(f"  data_preparation ({runs} runs)...", end=" ", flush=True)
+
         (nodes, edges), preparation = measure_performance(
-            _prepare_graph_inputs, stop_times, trips, df_stops, runs=runs
+            _prepare_graph_inputs, stop_times, trips, df_stops, runs=runs, trace_memory=True
         )
+
+        if show_progress:
+            print(f"done, median {preparation['median_seconds']:.1f} s")
+            print(f"  graph_construction ({runs} runs)...", end=" ", flush=True)
+
         graph, construction = measure_performance(
-            build_transit_graph, nodes, edges, runs=runs
+            build_transit_graph, nodes, edges, runs=runs, trace_memory=True
         )
+
+        if show_progress:
+            print(f"done, median {construction['median_seconds']:.1f} s")
 
         df_first_stages = pd.DataFrame([
             {"stage": "data_preparation", **preparation},
@@ -195,10 +210,18 @@ def run_scalability_experiments(
         n_nodes = graph.number_of_nodes()
         run_exact = n_nodes <= exact_betweenness_max_nodes
 
-        if run_exact:
-            stages["exact_betweenness"] = (calculate_betweenness, (graph,))
+        df_other_stages = benchmark_pipeline(
+            stages, dataset_name, workload_size, runs=runs,
+            show_progress=show_progress, trace_memory=True
+        )
 
-        df_other_stages = benchmark_pipeline(stages, dataset_name, workload_size, runs=runs)
+        if run_exact:
+            # exact betweenness is too slow to trace, so it has no traced_peak_mb
+            df_exact = benchmark_pipeline(
+                {"exact_betweenness": (calculate_betweenness, (graph,))},
+                dataset_name, workload_size, runs=exact_runs, show_progress=show_progress
+            )
+            df_other_stages = pd.concat([df_other_stages, df_exact], ignore_index=True)
 
         df_workload = pd.concat([df_first_stages, df_other_stages], ignore_index=True)
         df_workload["status"] = "completed"
@@ -254,6 +277,7 @@ def run_scalability_experiments(
         "max_seconds",
         "peak_memory_mb",
         "memory_increase_mb",
+        "traced_peak_mb",
         "exceeded_limit",
     ]
 

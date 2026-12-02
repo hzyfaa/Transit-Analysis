@@ -2,6 +2,7 @@
 
 import argparse
 from pathlib import Path
+from time import perf_counter
 
 import pandas as pd
 
@@ -43,6 +44,12 @@ def main(argv=None):
         default=3,
         help="How many times each stage is run (default: 3)."
     )
+    parser.add_argument(
+        "--exact-runs",
+        type=int,
+        default=1,
+        help="How many times exact betweenness is run (default: 1)."
+    )
     parser.add_argument("--seed", type=int, default=0)
     parser.add_argument(
         "--betweenness-sample-size",
@@ -79,8 +86,12 @@ def main(argv=None):
     print(f"Workloads: {sorted(args.fractions)} of the {args.select_by}")
 
     tables = []
+    start = perf_counter()
+    fractions = sorted(args.fractions)
 
-    for fraction in sorted(args.fractions):
+    for number, fraction in enumerate(fractions, start=1):
+        print(f"\nWorkload {number} of {len(fractions)} ({fraction} of the {args.select_by})")
+
         # one workload at a time uses less memory on big datasets
         # the same seed always picks the same trips or routes
         workloads = generate_workloads(
@@ -100,10 +111,13 @@ def main(argv=None):
             seed=args.seed,
             exact_betweenness_max_nodes=args.exact_betweenness_max_nodes,
             max_seconds=args.max_seconds,
-            max_memory_mb=args.max_memory_mb
+            max_memory_mb=args.max_memory_mb,
+            show_progress=True,
+            exact_runs=args.exact_runs
         ))
 
-        print(f"Finished workload {fraction}")
+        minutes = (perf_counter() - start) / 60
+        print(f"Finished workload {number} of {len(fractions)}, {minutes:.1f} minutes so far")
 
     df_scalability = pd.concat(tables, ignore_index=True)
 
