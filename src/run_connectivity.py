@@ -74,6 +74,15 @@ def main(argv=None):
             na_values=[""]
         )
 
+    # other rankings, such as approx_betweenness, use their own name as the score column
+    score_columns = {
+        "degree": "total_degree",
+        "weighted_degree": "weighted_total_degree",
+    }
+
+    for measure in args.measures:
+        score_columns.setdefault(measure, measure)
+
     graph = build_transit_graph(nodes, edges)
 
     print(
@@ -93,7 +102,8 @@ def main(argv=None):
         removal_fractions=removal_fractions,
         methods=args.measures + ["random"],
         trials=args.trials,
-        seed=args.seed
+        seed=args.seed,
+        score_columns=score_columns
     )
     df_summary = summarize_connectivity(df_connectivity)
 
