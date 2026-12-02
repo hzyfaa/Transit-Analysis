@@ -1,3 +1,4 @@
+import numpy as np
 import pytest
 
 from benchmarking.benchmark import benchmark_pipeline, measure_performance
@@ -34,20 +35,38 @@ def test_function_is_run_once_for_each_run():
     assert len(calls) == 4
 
 
-def test_a_big_allocation_shows_in_the_memory_increase():
-    def make_big_list():
-        data = [0] * 20_000_000
+def test_traced_memory_is_only_recorded_when_asked():
+    _, normal = measure_performance(add, 1)
+    _, traced = measure_performance(add, 1, trace_memory=True)
+
+    assert "traced_peak_mb" not in normal
+    assert traced["traced_peak_mb"] >= 0
+
+
+def test_traced_memory_sees_a_big_allocation():
+    def make_big_array():
+        data = np.ones(5_000_000)
         return len(data)
 
-    _, performance = measure_performance(make_big_list)
+    _, performance = measure_performance(make_big_array, trace_memory=True)
 
-    # the list needs about 160 MB
-    assert performance["memory_increase_mb"] > 50
+    # 5 million floats need about 40 MB
+    assert performance["traced_peak_mb"] > 30
 
 
 def test_rejects_zero_runs():
     with pytest.raises(ValueError, match="runs must be at least 1"):
         measure_performance(add, 1, runs=0)
+
+
+def test_pipeline_prints_progress_only_when_asked(capsys):
+    stages = {"first": (add, (1, 2))}
+
+    benchmark_pipeline(stages, "demo", 1.0)
+    assert capsys.readouterr().out == ""
+
+    benchmark_pipeline(stages, "demo", 1.0, show_progress=True)
+    assert "first" in capsys.readouterr().out
 
 
 def test_pipeline_gives_one_row_per_stage():

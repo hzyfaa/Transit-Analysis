@@ -33,7 +33,10 @@ def hub_graph():
 
 
 def make_ranking(stop_ids, scores):
-    return pd.DataFrame({"stop_id": stop_ids, "score": scores})
+    return pd.DataFrame({
+        "stop_id": stop_ids,
+        "total_degree": scores,
+    })
 
 
 @pytest.fixture
@@ -197,3 +200,114 @@ def test_script_saves_the_results(tmp_path, hub_graph, hub_rankings):
     # one degree trial and three random trials, each with two percentages
     assert len(results) == 8
     assert set(summary["method"]) == {"degree", "random"}
+
+
+def test_appending_stop_names_does_not_change_removal_order(
+        hub_graph, hub_rankings
+):
+    ranking = hub_rankings["degree"].copy()
+
+    # appending descriptive information must not change which score is used
+    # sorting by these names would incorrectly put A ("West Station") first
+    # sorting by total_degree should still put the highest-scoring stop H first
+    ranking["name"] = [
+        "Central Hub",  # H
+        "West Station",  # A
+        "East Station",  # D
+        "North Stop",  # B
+        "South Stop",  # C
+        "Park Stop",  # E
+        "River Stop",  # F
+    ]
+    original = ranking.copy(deep=True)
+
+    result = simulate_stop_removals(
+        hub_graph,
+        {"degree": ranking},
+        [1 / 7],
+        ["degree"]
+    )
+
+    # removing H splits the network into two three-stop components
+    # this confirms that the degree score, not the appended name, was used
+    assert result["largest_scc_size"].tolist() == [3]
+    # preparing the removal order must not modify the caller's ranking table
+    pd.testing.assert_frame_equal(ranking, original)
+
+
+def test_rejects_duplicate_ranking_ids(hub_graph, hub_rankings):
+    ranking = hub_rankings["degree"]
+    # duplicate the highest-ranked stop while retaining every original stop
+    # a set-based completeness check alone would not detect this
+    duplicated = pd.concat(
+        [ranking, ranking.iloc[[0]]],
+        ignore_index=True
+    )
+
+    # removing the first two rows could select H twice, removing only one
+    #   unique stop while reporting two removals. Reject the ranking instead
+    with pytest.raises(ValueError, match="duplicate stop IDs"):
+        simulate_stop_removals(
+            hub_graph,
+            {"degree": duplicated},
+            [2 / 7],
+            ["degree"]
+        )
+
+
+@pytest.mark.parametrize(
+    "bad_score",
+    ["invalid", float("nan"), float("inf"), -float("inf")]
+)
+def test_rejects_invalid_ranking_scores(
+        hub_graph,
+        hub_rankings,
+        bad_score):
+    ranking = hub_rankings["degree"].copy()
+    # allow deliberate invalid test values, including text
+    # this lets us test our validator rather than pd assignment rules
+    ranking["total_degree"] = ranking["total_degree"].astype(object)
+    ranking.loc[0, "total_degree"] = bad_score
+    # text, missing values, and infinities are invalid centrality scores
+    # reject them before they can influence the targeted removal order
+    with pytest.raises(ValueError, match="finite numeric scores"):
+        simulate_stop_removals(
+            hub_graph,
+            {"degree": ranking},
+            [1 / 7],
+            ["degree"]
+        )
+
+
+def test_rejects_missing_score_column(hub_graph, hub_rankings):
+    # simulate a ranking file whose score column does not match the expected
+    #   schema. The function must not silently choose another available column.
+    ranking = hub_rankings["degree"].rename(
+        columns={"total_degree": "unexpected"}
+    )
+
+    with pytest.raises(ValueError, match="missing columns"):
+        simulate_stop_removals(
+            hub_graph,
+            {"degree": ranking},
+            [1 / 7],
+            ["degree"]
+        )
+
+
+def test_accepts_explicit_custom_score_column(hub_graph, hub_rankings):
+    # a caller may use a different score-column name if it is explicitly mapped
+    # renaming the column preserves the scores and therefore the removal order
+    ranking = hub_rankings["degree"].rename(
+        columns={"total_degree": "custom_score"}
+    )
+
+    result = simulate_stop_removals(
+        hub_graph,
+        {"custom": ranking},
+        [1 / 7],
+        ["custom"],
+        score_columns={"custom": "custom_score"}
+    )
+    # the supplied mapping should still select H, leaving a largest SCC of 3
+    assert result["largest_scc_size"].tolist() == [3]

@@ -162,7 +162,7 @@ def test_results_describe_the_workload(workload, stops):
     assert first["largest_scc_size"] == 3
     assert first["betweenness_sample_size"] == 2
     assert result["status"].eq("completed").all()
-    assert result["runs"].eq(2).all()
+    assert result.loc[result["stage"] != "exact_betweenness", "runs"].eq(2).all()
     assert result["peak_memory_mb"].gt(0).all()
 
 
@@ -177,6 +177,24 @@ def test_exact_betweenness_is_skipped_on_big_graphs(workload, stops):
     assert pd.isna(exact["median_seconds"])
     assert exact["n_nodes"] == 4
     assert not exact["exceeded_limit"]
+
+
+def test_exact_betweenness_can_run_less_often(workload, stops):
+    result = run_scalability_experiments(workload, stops, runs=2, exact_runs=1)
+
+    runs = result.set_index("stage")["runs"]
+
+    assert runs["degree"] == 2
+    assert runs["exact_betweenness"] == 1
+
+
+def test_memory_is_traced_except_for_exact_betweenness(workload, stops):
+    result = run_scalability_experiments(workload, stops)
+
+    traced = result.set_index("stage")["traced_peak_mb"]
+
+    assert traced.drop("exact_betweenness").notna().all()
+    assert pd.isna(traced["exact_betweenness"])
 
 
 def test_stages_over_the_limits_are_marked(workload, stops):
