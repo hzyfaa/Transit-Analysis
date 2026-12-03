@@ -32,9 +32,25 @@ STOP_COLORS = [
 
 
 def _set_map_axes(ax, nodes):
+    # a stop with bad coordinates (such as 0, 0) would stretch the whole map,
+    # so the view only uses the stops within 5 degrees (about 500 km) of the middle
+    lat_middle = nodes["lat"].median()
+    lon_middle = nodes["lon"].median()
+
+    near = nodes[
+        ((nodes["lat"] - lat_middle).abs() < 5)
+        & ((nodes["lon"] - lon_middle).abs() < 5)
+    ]
+
+    lat_padding = 0.02 * (near["lat"].max() - near["lat"].min())
+    lon_padding = 0.02 * (near["lon"].max() - near["lon"].min())
+
+    ax.set_xlim(near["lon"].min() - lon_padding, near["lon"].max() + lon_padding)
+    ax.set_ylim(near["lat"].min() - lat_padding, near["lat"].max() + lat_padding)
+
     # one degree of longitude is shorter than one degree of latitude,
     # so squeeze the x axis to stop the map looking stretched
-    ax.set_aspect(1 / math.cos(math.radians(nodes["lat"].mean())))
+    ax.set_aspect(1 / math.cos(math.radians(lat_middle)))
     ax.set_xticks([])
     ax.set_yticks([])
     ax.grid(False)
@@ -102,7 +118,7 @@ def plot_stop_maps(rankings, nodes, top_k=20, output_path=None):
 
         ax.scatter(
             top["lon"], top["lat"], s=60, facecolors="none",
-            edgecolors="#ff0000", linewidths=0.8,
+            edgecolors="#FF0000", linewidths=0.8,
         )
 
         ax.set_title(f"{get_label(measure)}", loc="left")

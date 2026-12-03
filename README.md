@@ -484,7 +484,7 @@ the Calgary date. Replace `YYYY-MM-DD` below with the date you choose.
    error that states the available range:
 
    ```bash
-   uv run --locked python src/main.py --data-dir data/raw/OVAPI_GTFS --date 2026-11-28 --skip-analysis
+   uv run --locked python src/main.py --data-dir data/raw/OVAPI_GTFS --date 2026-12-18 --skip-analysis
    ```
 
 2. Validate the dataset (this loads every file, so it needs several GB of
@@ -499,34 +499,29 @@ the Calgary date. Replace `YYYY-MM-DD` below with the date you choose.
    to prepare them separately:
 
    ```bash
-   uv run --locked python src/main.py --data-dir data/raw/OVAPI_GTFS --date 2026-11-28 --output-dir data/processed/ovapi --skip-analysis
+   uv run --locked python src/main.py --data-dir data/raw/OVAPI_GTFS --date 2026-12-18 --output-dir data/processed/ovapi --skip-analysis
    ```
 
 4. Calculate rankings with sampled betweenness. This also saves the prepared
    graph tables to `data/processed/ovapi/`:
 
    ```bash
-   uv run --locked python src/main.py --data-dir data/raw/OVAPI_GTFS --date 2026-11-28 --results-dir outputs/results/ovapi --betweenness-sample-size 100 --betweenness-seed 0
+   uv run --locked python src/main.py --data-dir data/raw/OVAPI_GTFS --date 2026-12-18 --results-dir outputs/results/ovapi --betweenness-sample-size 100 --betweenness-seed 0
    ```
-
-   To also rank stops by distance, add `--distance-weight distance_km` (see
-   section 9). It is saved as `approx_distance_betweenness`. Use
-   `route_distance_km` only if the feed has `shape_dist_traveled` in
-   kilometres, otherwise the run stops because the route distances are missing.
 
 5. Run the connectivity experiment on the sampled ranking. Name the ranking in
    `--measures`, since there is no exact `betweenness.csv`. Try `--trials 3`
    first to see how long it takes:
 
    ```bash
-   uv run --locked python src/run_connectivity.py --graph-input-dir data/processed/ovapi/2026-11-28 --rankings-dir outputs/results/ovapi/2026-11-28 --output-dir outputs/results/ovapi/2026-11-28 --measures degree weighted_degree approx_betweenness pagerank --removal-percentages 0 1 2 5 10 20 --trials 20 --seed 0
+   uv run --locked python src/run_connectivity.py --graph-input-dir data/processed/ovapi/2026-12-18 --rankings-dir outputs/results/ovapi/2026-12-18 --output-dir outputs/results/ovapi/2026-12-18 --measures degree weighted_degree approx_betweenness pagerank --removal-percentages 0 1 2 5 10 20 --trials 20 --seed 0
    ```
 
 6. Run the scalability experiment (exact betweenness is skipped automatically
    for graphs over 10,000 stops):
 
    ```bash
-   uv run --locked python src/run_scalability.py --data-dir data/raw/OVAPI_GTFS --date 2026-11-28 --dataset-name ovapi --output-file outputs/results/ovapi/2026-11-28/scalability_trips.csv --select-by trips --runs 3
+   uv run --locked python src/run_scalability.py --data-dir data/raw/OVAPI_GTFS --date 2026-12-18 --dataset-name ovapi --output-file outputs/results/ovapi/2026-12-18/scalability_trips.csv --select-by trips --runs 3
    ```
 
 7. Make the figures. The approximation experiment is not run for OVapi because
@@ -534,8 +529,20 @@ the Calgary date. Replace `YYYY-MM-DD` below with the date you choose.
    those figures are skipped with a message:
 
    ```bash
-   uv run --locked python src/run_visualization.py --graph-input-dir data/processed/ovapi/2026-11-28 --results-dir outputs/results/ovapi/2026-11-28 --output-dir outputs/figures/ovapi/2026-11-28 --measures degree weighted_degree approx_betweenness pagerank
+   uv run --locked python src/run_visualization.py --graph-input-dir data/processed/ovapi/2026-12-18 --results-dir outputs/results/ovapi/2026-12-18 --output-dir outputs/figures/ovapi/2026-12-18 --measures degree weighted_degree approx_betweenness pagerank
    ```
+
+Full list of commands for ovapi test duplicated from above:
+
+```bash
+uv run --locked python src/main.py --data-dir data/raw/OVAPI_GTFS --date 2026-12-18 --skip-analysis
+uv run --locked python src/data_processing/validate_gtfs.py --data-dir data/raw/OVAPI_GTFS
+uv run --locked python src/main.py --data-dir data/raw/OVAPI_GTFS --date 2026-12-18 --output-dir data/processed/ovapi --skip-analysis
+uv run --locked python src/main.py --data-dir data/raw/OVAPI_GTFS --date 2026-12-18 --results-dir outputs/results/ovapi --betweenness-sample-size 100 --betweenness-seed 0
+uv run --locked python src/run_connectivity.py --graph-input-dir data/processed/ovapi/2026-12-18 --rankings-dir outputs/results/ovapi/2026-12-18 --output-dir outputs/results/ovapi/2026-12-18 --measures degree weighted_degree approx_betweenness pagerank --removal-percentages 0 1 2 5 10 20 --trials 20 --seed 0
+uv run --locked python src/run_scalability.py --data-dir data/raw/OVAPI_GTFS --date 2026-12-18 --dataset-name ovapi --output-file outputs/results/ovapi/2026-12-18/scalability_trips.csv --select-by trips --runs 3
+uv run --locked python src/run_visualization.py --graph-input-dir data/processed/ovapi/2026-12-18 --results-dir outputs/results/ovapi/2026-12-18 --output-dir outputs/figures/ovapi/2026-12-18 --measures degree weighted_degree approx_betweenness pagerank
+```
 
 ## 12. Run the whole project (Calgary)
 
