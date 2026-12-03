@@ -18,7 +18,7 @@ The project is organized into stages that transform GTFS schedules into graph in
 | Ranking evaluation | Compare centrality rankings using Kendall’s tau-b and top-k overlap. | Implemented |
 | Connectivity experiments | Measure changes in connectivity following targeted and random removals. | Implemented |
 | Scalability benchmarking | Measure runtime and memory usage as schedule workloads and graph sizes increase. | Implemented |
-| Visualization and reporting | Present rankings, connectivity results, and computational performance. | Planned |
+| Visualization and reporting | Present rankings, maps, connectivity results, and computational performance. | Implemented |
 
 The main command currently prepares graph inputs, constructs the directed graph, and calculates four stop rankings. Use `--skip-analysis` to run data preparation only.
 Centrality calculations use NetworkX, with project code preparing inputs and organizing results. Betweenness uses unweighted shortest paths, and PageRank ignores scheduled frequency. Weighted degree uses the `frequency` edge attribute.
@@ -64,8 +64,12 @@ Transit-Analysis/
 │   │   └── scalability.py                 # Growing workloads and per-stage benchmarks
 │   ├── benchmarking/
 │   │   └── benchmark.py                   # Runtime and memory measurement
-│   └── visualization/                     # Plots for analysis and experiment results (not implemented yet)
+│   ├── run_visualization.py               # Makes all figures from saved results
+│   └── visualization/                     # Plots for analysis and experiment results
+│       ├── style.py                       # Shared colors, labels, and saving
 │       ├── rankings.py                    # Top-ranked stops and ranking comparisons
+│       ├── maps.py                        # Stop maps and maps after removals
+│       ├── approximation.py               # Sampled versus exact betweenness
 │       ├── connectivity.py                # Connectivity under stop removal
 │       └── scalability.py                 # Runtime and memory against workload size
 ├── tests/                                 # Automated tests
@@ -451,6 +455,7 @@ uv run --locked python src/run_approximation.py --graph-input-dir data/processed
 uv run --locked python src/run_connectivity.py --graph-input-dir data/processed/calgary/2026-11-09 --rankings-dir outputs/results/calgary/2026-11-09 --output-dir outputs/results/calgary/2026-11-09 --removal-percentages 0 1 2 5 10 20 --trials 20 --seed 0
 uv run --locked python src/run_scalability.py --data-dir data/raw/CT_GTFS --date 2026-11-09 --output-file outputs/results/calgary/2026-11-09/scalability_trips.csv --select-by trips --runs 3 --exact-betweenness-max-nodes 0
 uv run --locked python src/run_scalability.py --data-dir data/raw/CT_GTFS --date 2026-11-09 --output-file outputs/results/calgary/2026-11-09/scalability_routes.csv --select-by routes --runs 3
+uv run --locked python src/run_visualization.py --graph-input-dir data/processed/calgary/2026-11-09 --results-dir outputs/results/calgary/2026-11-09 --output-dir outputs/figures/calgary/2026-11-09
 ```
 
 | Command | What it does | Approximate time |
@@ -460,5 +465,30 @@ uv run --locked python src/run_scalability.py --data-dir data/raw/CT_GTFS --date
 | `run_connectivity.py` | Removes stops by each ranking and at random. | A few seconds |
 | `run_scalability.py` (trips) | Times each stage on 10% to 100% of the trips. | 1 to 2 minutes |
 | `run_scalability.py` (routes) | Same for routes, including exact betweenness. | About 3 minutes |
+| `run_visualization.py` | Draws the figures from the saved tables. | About 10 seconds |
 
-All results are saved in `outputs/results/calgary/2026-11-09/` (see the Structure section for the files). Times depend on the computer. For OVapi, follow section 9 instead.
+All results are saved in `outputs/results/calgary/2026-11-09/` and all figures in `outputs/figures/calgary/2026-11-09/` (see the Structure section for the files). Times depend on the computer. For OVapi, follow section 9 instead.
+
+## 11. Make the figures
+
+`run_visualization.py` only reads saved files, so run it after the experiments.
+It needs the graph tables, the ranking files, and whichever experiment results
+exist. A missing experiment file is skipped with a message.
+
+```bash
+uv run --locked python src/run_visualization.py --graph-input-dir data/processed/calgary/2026-11-09 --results-dir outputs/results/calgary/2026-11-09 --output-dir outputs/figures/calgary/2026-11-09
+```
+
+| Figure | What it shows |
+|---|---|
+| `top_stops.png` | The top 20 stops for each centrality measure. |
+| `stop_maps.png` | Every stop on a map, colored by percentile rank, with the top 20 circled. |
+| `removal_maps.png` | Which stops stay in the largest strongly connected component after removing 5% of the stops by each ranking and at random. |
+| `ranking_comparison.png` | Kendall's tau-b and top-k overlap between the rankings as heat maps. |
+| `approximation.png` | Ranking agreement and runtime for each betweenness sample size. |
+| `connectivity.png` | Largest strongly connected component against the percentage of stops removed. |
+| `scalability_trips.png`, `scalability_routes.png` | Runtime and memory against workload size for each stage. |
+
+Optional arguments: `--measures` (rankings to plot), `--top-k` (stops shown in
+the bar charts and circled on the maps), and `--removal-percent` (stops removed
+in the removal maps). Each measure keeps the same color in every figure.
