@@ -1,0 +1,7 @@
+measure_1,measure_2,n_stops,k,kendall_tau_b,top_k_overlap
+degree,weighted_degree,45027,50,0.2977655030527725,0.06
+degree,pagerank,45027,50,0.3675802320754909,0.28
+degree,approx_betweenness,45027,50,0.16929271210394575,0.02
+weighted_degree,pagerank,45027,50,0.17238960824673474,0.02
+weighted_degree,approx_betweenness,45027,50,0.01784509451014601,0.0
+pagerank,approx_betweenness,45027,50,0.14368852091148956,0.06

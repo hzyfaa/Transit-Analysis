@@ -18,6 +18,10 @@ MEASURE_COLORS = {
     "betweenness": "#00b894",
     "approx_betweenness": "#00b894",
     "pagerank": "#f2a600",
+    "distance_betweenness": "#ee7fac",
+    "approx_distance_betweenness": "#ee7fac",
+    "route_distance_betweenness": "#6a4ce2",
+    "approx_route_distance_betweenness": "#6a4ce2",
     "random": "#666666",
 }
 
@@ -27,6 +31,10 @@ MEASURE_LABELS = {
     "betweenness": "Betweenness",
     "approx_betweenness": "Approximate betweenness",
     "pagerank": "PageRank",
+    "distance_betweenness": "Distance betweenness",
+    "approx_distance_betweenness": "Approximate distance betweenness",
+    "route_distance_betweenness": "Route distance betweenness",
+    "approx_route_distance_betweenness": "Approximate route distance betweenness",
     "random": "Random",
 }
 

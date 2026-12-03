@@ -130,6 +130,13 @@ def build_transit_graph(df_nodes, df_aggregated_edges):
             lon=None if pd.isna(lon) else float(lon),
         )
 
+    # the distance columns are optional
+    distance_columns = [
+        column
+        for column in ["distance_km", "route_distance_km"]
+        if column in edges.columns
+    ]
+
     # Add directed connections and their scheduled attributes.
     for row in edges.itertuples(index=False):
         frequency = _validate_positive_integer(
@@ -142,11 +149,19 @@ def build_transit_graph(df_nodes, df_aggregated_edges):
             "route_count",
         )
 
+        # skip any distance that is missing
+        distances = {
+            column: float(getattr(row, column))
+            for column in distance_columns
+            if pd.notna(getattr(row, column))
+        }
+
         graph.add_edge(
             row.from_stop_id,
             row.to_stop_id,
             frequency=frequency,
             route_count=route_count,
+            **distances,
         )
 
     return graph

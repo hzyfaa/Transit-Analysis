@@ -17,6 +17,8 @@ from data_processing.build_connections import (
     build_nodes,
     build_trip_connections,
     aggregate_connections,
+    add_connection_distances,
+    add_route_distances,
 )
 from graph.build_graph import build_transit_graph
 from algorithms.degree import calculate_degree, calculate_weighted_degree
@@ -39,7 +41,7 @@ def run_data_pipeline(data_dir, service_date):
     Returns:
         nodes: Stops visited by active trips.
         trip_connections: Individual scheduled directed traversals.
-        aggregated_edges: Directed edges with frequency and route_count.
+        aggregated_edges: Directed edges with frequency, route_count, and distances.
     """
     data_dir = Path(data_dir)
 
@@ -86,11 +88,21 @@ def run_data_pipeline(data_dir, service_date):
         active_stop_times, active_trips
     )
     aggregated_edges = aggregate_connections(trip_connections)
+    aggregated_edges = add_connection_distances(aggregated_edges, nodes)
+
+    # route distances need the shape_dist_traveled column, which is optional in GTFS
+    if "shape_dist_traveled" in active_stop_times.columns:
+        try:
+            aggregated_edges = add_route_distances(
+                aggregated_edges, active_stop_times, active_trips
+            )
+        except ValueError as error:
+            print(f"Route distances skipped: {error}")
 
     return nodes, trip_connections, aggregated_edges
 
 
-def run_graph_analysis(df_nodes, df_aggregated_edges, betweenness_sample_size=None, betweenness_seed=0):
+def run_graph_analysis(df_nodes, df_aggregated_edges, betweenness_sample_size=None, betweenness_seed=0, distance_weight=None):
     """
     Inputs:
         df_nodes: DataFrame containing processed stop information.
@@ -104,6 +116,11 @@ def run_graph_analysis(df_nodes, df_aggregated_edges, betweenness_sample_size=No
         Exact betweenness is calculated unless betweenness_sample_size is given.
         Then sampled betweenness is used instead, saved as "approx_betweenness"
         so it is not confused with the exact scores.
+
+        If distance_weight is given (distance_km or route_distance_km), betweenness
+        is also calculated with shortest paths measured in kilometres. It is saved as
+        "distance_betweenness" or "route_distance_betweenness", with "approx_" in
+        front when sampled.
     """
     graph = build_transit_graph(df_nodes, df_aggregated_edges)
 
@@ -120,6 +137,22 @@ def run_graph_analysis(df_nodes, df_aggregated_edges, betweenness_sample_size=No
         )
 
     rankings["pagerank"] = calculate_pagerank(graph)
+
+    if distance_weight is not None:
+        # distance_km becomes "distance" and route_distance_km becomes "route_distance"
+        label = distance_weight.removesuffix("_km")
+
+        if betweenness_sample_size is None:
+            measure, column = f"{label}_betweenness", "betweenness"
+            df_distance = calculate_betweenness(graph, distance_weight)
+        else:
+            measure, column = f"approx_{label}_betweenness", "approx_betweenness"
+            df_distance = calculate_approx_betweenness(
+                graph, betweenness_sample_size, betweenness_seed, distance_weight
+            )
+
+        # saved under its own name so it is not confused with the normal betweenness
+        rankings[measure] = df_distance.rename(columns={column: measure})
 
     return graph, rankings
 
@@ -189,6 +222,13 @@ def main():
         help="Random seed for sampled betweenness (default: 0).",
     )
 
+    parser.add_argument(
+        "--distance-weight",
+        choices=["distance_km", "route_distance_km"],
+        help="Also calculate betweenness with shortest paths measured in kilometres, "
+             "using straight-line (distance_km) or along-route (route_distance_km) distances.",
+    )
+
     cli_args = ["--date", input("Enter service date (YYYY-MM-DD): ")] if "ipykernel" in sys.modules else None
     args = parser.parse_args(cli_args)
 
@@ -243,7 +283,11 @@ def main():
         )
 
     graph, rankings = run_graph_analysis(
-        nodes, edges, args.betweenness_sample_size, args.betweenness_seed
+        nodes,
+        edges,
+        args.betweenness_sample_size,
+        args.betweenness_seed,
+        args.distance_weight,
     )
 
     # the sampled scores use the name approx_betweenness
@@ -252,6 +296,10 @@ def main():
     if args.betweenness_sample_size is not None:
         del score_columns["betweenness"]
         score_columns["approx_betweenness"] = "approx_betweenness"
+
+    # the distance rankings use their own name as the score column
+    for measure in rankings:
+        score_columns.setdefault(measure, measure)
 
     comparisons = compare_all_rankings(
         rankings,

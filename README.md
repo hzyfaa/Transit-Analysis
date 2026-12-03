@@ -20,8 +20,8 @@ The project is organized into stages that transform GTFS schedules into graph in
 | Scalability benchmarking | Measure runtime and memory usage as schedule workloads and graph sizes increase. | Implemented |
 | Visualization and reporting | Present rankings, maps, connectivity results, and computational performance. | Implemented |
 
-The main command currently prepares graph inputs, constructs the directed graph, and calculates four stop rankings. Use `--skip-analysis` to run data preparation only.
-Centrality calculations use NetworkX, with project code preparing inputs and organizing results. Betweenness uses unweighted shortest paths, and PageRank ignores scheduled frequency. Weighted degree uses the `frequency` edge attribute.
+The main command currently prepares graph inputs, constructs the directed graph, and calculates four stop rankings (a fifth, distance-based betweenness, with `--distance-weight`). Use `--skip-analysis` to run data preparation only.
+Centrality calculations use NetworkX, with project code preparing inputs and organizing results. Betweenness uses unweighted shortest paths by default (distances are optional, see section 9), and PageRank ignores scheduled frequency. Weighted degree uses the `frequency` edge attribute.
 
 
 ## Structure
@@ -33,12 +33,12 @@ Transit-Analysis/
 ├── data/
 │   ├── raw/
 │   │   ├── CT_GTFS/                       # Calgary GTFS snapshot included in Git
-│   │   └── OVAPI_GTFS/                    # Separately obtained OVapi snapshot (ignored by Git, read below)
+│   │   └── OVAPI_GTFS/                    # Separately obtained OVapi snapshot (ignored by Git, see section 11)
 │   └── processed/
 │       ├── calgary/<date>/                # Generated date-specific Calgary tables
 │       │   ├── nodes.csv                  # Stops visited by active trips
 │       │   ├── trip_connections.csv       # Individual traversals between consecutive stops
-│       │   └── aggregated_edges.csv       # Unique directed connections with frequency and route count
+│       │   └── aggregated_edges.csv       # Unique directed connections with frequency, route count, and distances
 │       └── ovapi/<date>/                  # Generated date-specific OVapi tables (same files)
 ├── src/
 │   ├── main.py                            # Entry point: data preparation, graph, and rankings
@@ -80,6 +80,7 @@ Transit-Analysis/
 │       │   ├── degree.csv                 # Degree ranking
 │       │   ├── weighted_degree.csv        # Weighted degree ranking
 │       │   ├── betweenness.csv            # Exact betweenness ranking
+│       │   ├── route_distance_betweenness.csv # Betweenness by distance (with --distance-weight)
 │       │   ├── pagerank.csv               # PageRank ranking
 │       │   ├── ranking_comparisons.csv    # Tau-b and top-k overlap for all ranking pairs
 │       │   ├── approximation.csv          # Sample size and seed results
@@ -97,7 +98,7 @@ Transit-Analysis/
 
 The date-specific tables under `data/processed/calgary/` and `data/processed/ovapi/` are generated locally and excluded from Git.
 
-`ranking_comparisons.csv` contains all six pairs of centrality measures,
+`ranking_comparisons.csv` contains every pair of ranked measures,
 including the number of stops, selected k, Kendall’s tau-b, and top-k
 overlap. Tau-b compares scores across all stops while accounting for
 ties. Top-k overlap is the proportion of shared stops in the two
@@ -132,7 +133,7 @@ Check that the tests pass:
 uv run --locked python -m pytest -q
 ```
 
-## 2. Prepare the datasets
+## 2. Prepare the dataset
 
 ### Calgary Transit
 
@@ -146,42 +147,14 @@ It originates from the [City of Calgary’s transit scheduling dataset](https://
 
 Use the committed snapshot when reproducing the team’s results. Replacing it with a newer download may change service dates and outputs.
 
-### OVapi dataset
+The OVapi dataset is a separate, larger workload. See section 11 for everything about it.
 
-The OVapi dataset is excluded from Git (file size is too large) and must be obtained separately.
-
-Use the team’s retained `NL-20261109.gtfs.zip` snapshot from
-[OVapi](https://gtfs.ovapi.nl/nl/), identified by feed version `9674`.
-Using a newer snapshot may produce different results.
-
-Extract the text files directly into:
-
-```text
-data/raw/OVAPI_GTFS/
-```
-
-For example, `stops.txt` must be located at
-`data/raw/OVAPI_GTFS/stops.txt`, without an additional nested folder.
-
-This snapshot uses `calendar_dates.txt` without `calendar.txt`.
-The project supports this arrangement.
-
-OVapi is supported by the shared data-preparation and graph-construction functions. Degree, weighted degree, PageRank, and sampled betweenness have also been checked on this snapshot.
-
-## 3. Validate the datasets
+## 3. Validate the dataset
 
 Run validation before processing a new or changed dataset.
 
-Calgary:
-
 ```bash
 uv run --locked python src/data_processing/validate_gtfs.py --data-dir data/raw/CT_GTFS
-```
-
-OVapi:
-
-```bash
-uv run --locked python src/data_processing/validate_gtfs.py --data-dir data/raw/OVAPI_GTFS
 ```
 
 These checks validate the requirements of this project, rather than
@@ -190,31 +163,23 @@ step and is not automatically run by the main pipeline.
 
 ## 4. Generate graph inputs only
 
-The following commands use November 9, 2026, which is covered by both
-project snapshots.
+The following command uses November 9, 2026, which is covered by the
+Calgary snapshot.
 
 The `--skip-analysis` option stops after data preparation, without constructing the NetworkX graph or calculating rankings.
-
-Calgary:
 
 ```bash
 uv run --locked python src/main.py --data-dir data/raw/CT_GTFS --date 2026-11-09 --output-dir data/processed/calgary --skip-analysis
 ```
 
-OVapi:
-
-```bash
-uv run --locked python src/main.py --data-dir data/raw/OVAPI_GTFS --date 2026-11-09 --output-dir data/processed/ovapi --skip-analysis
-```
-
-Each command creates a `2026-11-09` subfolder inside the specified
+The command creates a `2026-11-09` subfolder inside the specified
 output directory containing:
 
 | File | Contents |
 |---|---|
 | `nodes.csv` | Stops visited by active trips, including identifiers, names, and coordinates. |
 | `trip_connections.csv` | Individual directed traversals between consecutive stops on active trips. |
-| `aggregated_edges.csv` | Unique directed connections with scheduled traversal frequency and distinct route count. |
+| `aggregated_edges.csv` | Unique directed connections with scheduled traversal frequency, distinct route count, and distances (`distance_km`, and `route_distance_km` when the dataset provides `shape_dist_traveled`). |
 
 Frequency measures scheduled traversals, not passenger demand.
 
@@ -257,6 +222,7 @@ The `--output-dir` and `--results-dir` options control separate outputs:
 | `--top-k` | Number of stops in each top-k selection. Defaults to 50 (must be between 1 and the number of active stops). |
 | `--betweenness-sample-size` | Use sampled betweenness from this many source stops instead of exact betweenness. |
 | `--betweenness-seed` | Random seed for sampled betweenness. Defaults to 0. |
+| `--distance-weight` | Also calculate betweenness using shortest paths measured in kilometres (`distance_km` or `route_distance_km`). See section 9. |
 
 Both output-directory options can be supplied in the same command. Omitting `--results-dir` still calculates and prints rankings but does not save ranking CSV files.
 
@@ -264,7 +230,7 @@ If `--results-dir` is given without `--output-dir`, the prepared tables are also
 
 Use separate results directories for different datasets. Repeating a run with the same results directory and date replaces the ranking files.
 
-By default, the main command uses exact betweenness. For very large datasets such as OVapi, exact betweenness is too slow, so use `--betweenness-sample-size` to estimate it from a sample of source stops. The sampled scores are printed, compared, and saved as `approx_betweenness` (including `approx_betweenness.csv`), never as `betweenness`, so they cannot be mistaken for exact scores. Sampled-betweenness experiments that compare sample sizes with exact results can be run separately using the command below.
+By default, the main command uses exact betweenness. For very large datasets, exact betweenness is too slow, so use `--betweenness-sample-size` to estimate it from a sample of source stops. The sampled scores are printed, compared, and saved as `approx_betweenness` (including `approx_betweenness.csv`), never as `betweenness`, so they cannot be mistaken for exact scores. Sampled-betweenness experiments that compare sample sizes with exact results can be run separately using the command below.
 
 ## 6. Evaluate approximate betweenness
 
@@ -310,7 +276,8 @@ size of the largest strongly connected component (SCC) is recorded.
 * `--measures` selects the rankings used for targeted removals (default:
   degree, weighted_degree, betweenness, pagerank). Each needs a
   `<name>.csv` file in `--rankings-dir`. A ranking that is not one of these
-  four, such as `approx_betweenness`, uses the column with its own name as the score.
+  four, such as `approx_betweenness` or `route_distance_betweenness`, uses the
+  column with its own name as the score.
 
 The command saves:
 
@@ -399,49 +366,185 @@ Compare memory between workloads rather than reading single values, and use the
 same computer and software environment for all runs.
 
 
-## 9. Run the pipeline on OVapi
+## 9. Distance-based shortest paths
 
-OVapi is much larger than Calgary, so run it in stages and check each stage
-before starting the next.
+By default, shortest paths use the fewest connections, as stated in the
+project proposal. Every connection in `aggregated_edges.csv` also has two
+distances, so shortest paths can be measured in kilometres instead:
 
-1. Save the snapshot you download. The `gtfs-nl.zip` file on OVapi is
-   replaced regularly, and identifiers can differ between versions. Keep a
-   copy with its download date in the file name, and record the `feed_version`
-   shown in `feed_info.txt`. Results are only comparable for the same version.
-2. Extract the text files directly into `data/raw/OVAPI_GTFS/`.
-3. Find the service dates of that snapshot. A date outside them stops with an
+| Column | Meaning |
+|---|---|
+| `distance_km` | Straight-line distance between the two stops, calculated from their coordinates with the haversine formula. Available for every dataset. |
+| `route_distance_km` | Distance along the route between the two stops, from the difference in `shape_dist_traveled` between consecutive stops. Only available when `stop_times.txt` contains `shape_dist_traveled` in kilometres. |
+
+Differences between coordinates cannot be used directly because a degree of
+longitude is shorter than a degree of latitude. If a dataset's
+`shape_dist_traveled` is not in kilometres, `route_distance_km` is skipped and
+a message explains why. Edges used by several trips take the median distance.
+An edge without a usable route distance uses its straight-line distance,
+because no route can be shorter than the straight line between its stops.
+
+Add `--distance-weight` to also calculate betweenness with distances. The
+fewest-connections betweenness is still calculated, and the distance-based
+scores are saved under their own names, so the two definitions can be compared:
+
+```bash
+uv run --locked python src/main.py --data-dir data/raw/CT_GTFS --date 2026-11-09 --results-dir outputs/results/calgary --distance-weight route_distance_km
+```
+
+| Option | Saved ranking |
+|---|---|
+| `--distance-weight distance_km` | `distance_betweenness.csv` |
+| `--distance-weight route_distance_km` | `route_distance_betweenness.csv` |
+| Either option with `--betweenness-sample-size` | `approx_distance_betweenness.csv` or `approx_route_distance_betweenness.csv` |
+
+These rankings appear in `ranking_comparisons.csv` alongside the other measures
+and can be used in `--measures` for the connectivity experiment and the
+figures. Only one distance can be chosen for each run. The project uses
+`route_distance_km` for Calgary. Shortest paths by distance take longer to
+calculate than shortest paths by connections (exact betweenness took about
+2.7 times as long). Degree, weighted degree, and PageRank do not use distances.
+
+The approximation and scalability experiments still use shortest paths by
+connections only. Many consecutive stops on one road can get the same
+distance-betweenness score, so removing the top stops of this ranking removes
+them in blocks along that road, with ties broken by stop ID.
+
+## 10. Make the figures
+
+`run_visualization.py` only reads saved files, so run it after the experiments.
+It needs the graph tables, the ranking files, and whichever experiment results
+exist. A missing experiment file is skipped with a message.
+
+```bash
+uv run --locked python src/run_visualization.py --graph-input-dir data/processed/calgary/2026-11-09 --results-dir outputs/results/calgary/2026-11-09 --output-dir outputs/figures/calgary/2026-11-09 --measures degree weighted_degree betweenness route_distance_betweenness pagerank
+```
+
+| Figure | What it shows |
+|---|---|
+| `top_stops.png` | The top 20 stops for each ranking. |
+| `stop_maps.png` | Every stop on a map, colored by percentile rank, with the top 20 circled. |
+| `removal_maps.png` | Which stops stay in the largest strongly connected component after removing 5% of the stops by each ranking and at random. |
+| `ranking_comparison.png` | Kendall's tau-b and top-k overlap between the rankings as heat maps. |
+| `approximation.png` | Ranking agreement and runtime for each betweenness sample size. |
+| `connectivity.png` | Largest strongly connected component against the percentage of stops removed. |
+| `scalability_trips.png`, `scalability_routes.png` | Runtime and memory against workload size for each stage. |
+
+Optional arguments:
+
+* `--measures` selects the rankings to plot (default: degree, weighted_degree,
+  betweenness, pagerank). Each needs a `<name>.csv` file in the results folder.
+* `--top-k` sets the stops shown in the bar charts and circled on the maps
+  (default: 20).
+* `--removal-percent` sets the stops removed in the removal maps (default: 5).
+
+Each measure keeps the same color in every figure.
+
+## 11. OVapi dataset (Netherlands)
+
+OVapi is a much larger network than Calgary, used as an additional workload
+for scalability. Exact betweenness is too slow for it, so the rankings use
+sampled betweenness (`approx_betweenness`). All OVapi directions are in this
+section. Run it in stages and check each stage before starting the next. Use
+the `ovapi` folders so the results are kept apart from Calgary.
+
+### Get the snapshot
+
+The OVapi dataset is excluded from Git (file size is too large) and must be
+obtained separately.
+
+Use the team's retained `NL-20261109.gtfs.zip` snapshot from
+[OVapi](https://gtfs.ovapi.nl/nl/), identified by feed version `9674`.
+The `gtfs-nl.zip` file on OVapi is replaced regularly, and identifiers can
+differ between versions, so keep a copy with its download date in the file
+name and record the `feed_version` shown in `feed_info.txt`. Results are only
+comparable for the same version.
+
+Extract the text files directly into:
+
+```text
+data/raw/OVAPI_GTFS/
+```
+
+For example, `stops.txt` must be located at
+`data/raw/OVAPI_GTFS/stops.txt`, without an additional nested folder.
+
+This snapshot uses `calendar_dates.txt` without `calendar.txt`.
+The project supports this arrangement.
+
+OVapi is supported by the shared data-preparation and graph-construction functions. Degree, weighted degree, PageRank, and sampled betweenness have also been checked on this snapshot.
+
+### Run the stages
+
+The Calgary date, November 9, 2026, is covered by this snapshot. Any date
+inside the service range works, ideally a Monday so it is comparable with
+the Calgary date. Replace `YYYY-MM-DD` below with the date you choose.
+
+1. Find the service dates of that snapshot. A date outside them stops with an
    error that states the available range:
 
    ```bash
-   uv run --locked python src/main.py --data-dir data/raw/OVAPI_GTFS --date 2000-01-01 --skip-analysis
+   uv run --locked python src/main.py --data-dir data/raw/OVAPI_GTFS --date 2026-12-18 --skip-analysis
    ```
 
-4. Validate the dataset (this loads every file, so it needs several GB of
+2. Validate the dataset (this loads every file, so it needs several GB of
    memory and takes a while):
 
    ```bash
    uv run --locked python src/data_processing/validate_gtfs.py --data-dir data/raw/OVAPI_GTFS
    ```
 
-5. Calculate rankings with sampled betweenness. This also saves the prepared
-   graph tables to `data/processed/ovapi/`. Use a date inside the range, ideally
-   a Monday so it is comparable with the Calgary date:
+3. Optional: generate only the graph inputs, without building the graph or
+   calculating rankings. Step 4 saves the same tables, so this is only needed
+   to prepare them separately:
 
    ```bash
-   uv run --locked python src/main.py --data-dir data/raw/OVAPI_GTFS --date YYYY-MM-DD --results-dir outputs/results/ovapi --betweenness-sample-size 100 --betweenness-seed 0
+   uv run --locked python src/main.py --data-dir data/raw/OVAPI_GTFS --date 2026-12-18 --output-dir data/processed/ovapi --skip-analysis
+   ```
+
+4. Calculate rankings with sampled betweenness. This also saves the prepared
+   graph tables to `data/processed/ovapi/`:
+
+   ```bash
+   uv run --locked python src/main.py --data-dir data/raw/OVAPI_GTFS --date 2026-12-18 --results-dir outputs/results/ovapi --betweenness-sample-size 100 --betweenness-seed 0
+   ```
+
+5. Run the connectivity experiment on the sampled ranking. Name the ranking in
+   `--measures`, since there is no exact `betweenness.csv`. Try `--trials 3`
+   first to see how long it takes:
+
+   ```bash
+   uv run --locked python src/run_connectivity.py --graph-input-dir data/processed/ovapi/2026-12-18 --rankings-dir outputs/results/ovapi/2026-12-18 --output-dir outputs/results/ovapi/2026-12-18 --measures degree weighted_degree approx_betweenness pagerank --removal-percentages 0 1 2 5 10 20 --trials 20 --seed 0
    ```
 
 6. Run the scalability experiment (exact betweenness is skipped automatically
    for graphs over 10,000 stops):
 
    ```bash
-   uv run --locked python src/run_scalability.py --data-dir data/raw/OVAPI_GTFS --date YYYY-MM-DD --dataset-name ovapi --output-file outputs/results/ovapi/YYYY-MM-DD/scalability_trips.csv --select-by trips --runs 3
+   uv run --locked python src/run_scalability.py --data-dir data/raw/OVAPI_GTFS --date 2026-12-18 --dataset-name ovapi --output-file outputs/results/ovapi/2026-12-18/scalability_trips.csv --select-by trips --runs 3
    ```
 
-For connectivity experiments on sampled rankings, name the ranking in
-`--measures`, for example `--measures degree weighted_degree approx_betweenness pagerank`.
+7. Make the figures. The approximation experiment is not run for OVapi because
+   it needs the exact ranking, and the routes scalability file is not made, so
+   those figures are skipped with a message:
 
-## 10. Run the whole project (Calgary)
+   ```bash
+   uv run --locked python src/run_visualization.py --graph-input-dir data/processed/ovapi/2026-12-18 --results-dir outputs/results/ovapi/2026-12-18 --output-dir outputs/figures/ovapi/2026-12-18 --measures degree weighted_degree approx_betweenness pagerank
+   ```
+
+Full list of commands for ovapi test duplicated from above:
+
+```bash
+uv run --locked python src/main.py --data-dir data/raw/OVAPI_GTFS --date 2026-12-18 --skip-analysis
+uv run --locked python src/data_processing/validate_gtfs.py --data-dir data/raw/OVAPI_GTFS
+uv run --locked python src/main.py --data-dir data/raw/OVAPI_GTFS --date 2026-12-18 --output-dir data/processed/ovapi --skip-analysis
+uv run --locked python src/main.py --data-dir data/raw/OVAPI_GTFS --date 2026-12-18 --results-dir outputs/results/ovapi --betweenness-sample-size 100 --betweenness-seed 0
+uv run --locked python src/run_connectivity.py --graph-input-dir data/processed/ovapi/2026-12-18 --rankings-dir outputs/results/ovapi/2026-12-18 --output-dir outputs/results/ovapi/2026-12-18 --measures degree weighted_degree approx_betweenness pagerank --removal-percentages 0 1 2 5 10 20 --trials 20 --seed 0
+uv run --locked python src/run_scalability.py --data-dir data/raw/OVAPI_GTFS --date 2026-12-18 --dataset-name ovapi --output-file outputs/results/ovapi/2026-12-18/scalability_trips.csv --select-by trips --runs 3
+uv run --locked python src/run_visualization.py --graph-input-dir data/processed/ovapi/2026-12-18 --results-dir outputs/results/ovapi/2026-12-18 --output-dir outputs/figures/ovapi/2026-12-18 --measures degree weighted_degree approx_betweenness pagerank
+```
+
+## 12. Run the whole project (Calgary)
 
 Run these from the repository root. Each command needs the files made by the
 one before it, so run them in this order. The first two are only needed once.
@@ -450,45 +553,21 @@ one before it, so run them in this order. The first two are only needed once.
 uv sync --locked
 uv run --locked python -m pytest -q
 uv run --locked python src/data_processing/validate_gtfs.py --data-dir data/raw/CT_GTFS
-uv run --locked python src/main.py --data-dir data/raw/CT_GTFS --date 2026-11-09 --results-dir outputs/results/calgary
+uv run --locked python src/main.py --data-dir data/raw/CT_GTFS --date 2026-11-09 --results-dir outputs/results/calgary --distance-weight route_distance_km
 uv run --locked python src/run_approximation.py --graph-input-dir data/processed/calgary/2026-11-09 --exact-ranking outputs/results/calgary/2026-11-09/betweenness.csv --output-file outputs/results/calgary/2026-11-09/approximation.csv --sample-sizes 50 100 250 500 --seeds 0 1 2 --top-k 50
-uv run --locked python src/run_connectivity.py --graph-input-dir data/processed/calgary/2026-11-09 --rankings-dir outputs/results/calgary/2026-11-09 --output-dir outputs/results/calgary/2026-11-09 --removal-percentages 0 1 2 5 10 20 --trials 20 --seed 0
+uv run --locked python src/run_connectivity.py --graph-input-dir data/processed/calgary/2026-11-09 --rankings-dir outputs/results/calgary/2026-11-09 --output-dir outputs/results/calgary/2026-11-09 --measures degree weighted_degree betweenness route_distance_betweenness pagerank --removal-percentages 0 1 2 5 10 20 --trials 20 --seed 0
 uv run --locked python src/run_scalability.py --data-dir data/raw/CT_GTFS --date 2026-11-09 --output-file outputs/results/calgary/2026-11-09/scalability_trips.csv --select-by trips --runs 3 --exact-betweenness-max-nodes 0
 uv run --locked python src/run_scalability.py --data-dir data/raw/CT_GTFS --date 2026-11-09 --output-file outputs/results/calgary/2026-11-09/scalability_routes.csv --select-by routes --runs 3
-uv run --locked python src/run_visualization.py --graph-input-dir data/processed/calgary/2026-11-09 --results-dir outputs/results/calgary/2026-11-09 --output-dir outputs/figures/calgary/2026-11-09
+uv run --locked python src/run_visualization.py --graph-input-dir data/processed/calgary/2026-11-09 --results-dir outputs/results/calgary/2026-11-09 --output-dir outputs/figures/calgary/2026-11-09 --measures degree weighted_degree betweenness route_distance_betweenness pagerank
 ```
 
 | Command | What it does | Approximate time |
 |---|---|---|
-| `main.py` | Prepares the graph tables, calculates the four rankings, and compares them. | 1 to 2 minutes |
+| `main.py` | Prepares the graph tables, calculates the five rankings (including distance betweenness), and compares them. | About 3 minutes |
 | `run_approximation.py` | Compares sampled betweenness with the exact ranking. | 1 minute |
 | `run_connectivity.py` | Removes stops by each ranking and at random. | A few seconds |
 | `run_scalability.py` (trips) | Times each stage on 10% to 100% of the trips. | 1 to 2 minutes |
 | `run_scalability.py` (routes) | Same for routes, including exact betweenness. | About 3 minutes |
 | `run_visualization.py` | Draws the figures from the saved tables. | About 10 seconds |
 
-All results are saved in `outputs/results/calgary/2026-11-09/` and all figures in `outputs/figures/calgary/2026-11-09/` (see the Structure section for the files). Times depend on the computer. For OVapi, follow section 9 instead.
-
-## 11. Make the figures
-
-`run_visualization.py` only reads saved files, so run it after the experiments.
-It needs the graph tables, the ranking files, and whichever experiment results
-exist. A missing experiment file is skipped with a message.
-
-```bash
-uv run --locked python src/run_visualization.py --graph-input-dir data/processed/calgary/2026-11-09 --results-dir outputs/results/calgary/2026-11-09 --output-dir outputs/figures/calgary/2026-11-09
-```
-
-| Figure | What it shows |
-|---|---|
-| `top_stops.png` | The top 20 stops for each centrality measure. |
-| `stop_maps.png` | Every stop on a map, colored by percentile rank, with the top 20 circled. |
-| `removal_maps.png` | Which stops stay in the largest strongly connected component after removing 5% of the stops by each ranking and at random. |
-| `ranking_comparison.png` | Kendall's tau-b and top-k overlap between the rankings as heat maps. |
-| `approximation.png` | Ranking agreement and runtime for each betweenness sample size. |
-| `connectivity.png` | Largest strongly connected component against the percentage of stops removed. |
-| `scalability_trips.png`, `scalability_routes.png` | Runtime and memory against workload size for each stage. |
-
-Optional arguments: `--measures` (rankings to plot), `--top-k` (stops shown in
-the bar charts and circled on the maps), and `--removal-percent` (stops removed
-in the removal maps). Each measure keeps the same color in every figure.
+All results are saved in `outputs/results/calgary/2026-11-09/` and all figures in `outputs/figures/calgary/2026-11-09/` (see the Structure section for the files). Times depend on the computer. For OVapi, follow section 11 instead.
