@@ -413,7 +413,7 @@ before starting the next.
    error that states the available range:
 
    ```bash
-   uv run --locked python src/main.py --data-dir data/raw/OVAPI_GTFS --date 2000-01-01 --skip-analysis
+   uv run --locked python src/main.py --data-dir data/raw/OVAPI_GTFS --date 2026-11-28 --skip-analysis
    ```
 
 4. Validate the dataset (this loads every file, so it needs several GB of
@@ -428,14 +428,14 @@ before starting the next.
    a Monday so it is comparable with the Calgary date:
 
    ```bash
-   uv run --locked python src/main.py --data-dir data/raw/OVAPI_GTFS --date YYYY-MM-DD --results-dir outputs/results/ovapi --betweenness-sample-size 100 --betweenness-seed 0
+   uv run --locked python src/main.py --data-dir data/raw/OVAPI_GTFS --date 2026-11-28 --results-dir outputs/results/ovapi --betweenness-sample-size 100 --betweenness-seed 0
    ```
 
 6. Run the scalability experiment (exact betweenness is skipped automatically
    for graphs over 10,000 stops):
 
    ```bash
-   uv run --locked python src/run_scalability.py --data-dir data/raw/OVAPI_GTFS --date YYYY-MM-DD --dataset-name ovapi --output-file outputs/results/ovapi/YYYY-MM-DD/scalability_trips.csv --select-by trips --runs 3
+   uv run --locked python src/run_scalability.py --data-dir data/raw/OVAPI_GTFS --date 2026-11-28 --dataset-name ovapi --output-file outputs/results/ovapi/2026-11-28/scalability_trips.csv --select-by trips --runs 3
    ```
 
 For connectivity experiments on sampled rankings, name the ranking in
