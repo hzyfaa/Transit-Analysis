@@ -14,11 +14,21 @@ import pandas as pd
 from matplotlib.colors import LinearSegmentedColormap
 from matplotlib.lines import Line2D
 
-from visualization.style import BLUES, apply_style, get_label, save_figure
+from visualization.style import apply_style, get_label, save_figure
 
 CONNECTED_COLOR = "#257de0"
 CUT_OFF_COLOR = "#c4c4c4"
 REMOVED_COLOR = "#f47230"
+
+# percentile rank on the left, colour on the right
+# the lower half stays pale grey so only the better stops stand out
+STOP_COLORS = [
+    (0.0, "#dcdcdc"),
+    (0.5, "#dcd7ee"),
+    (0.75, "#a99aee"),
+    (0.9, "#6a4ce2"),
+    (1.0, "#24156b"),
+]
 
 
 def _set_map_axes(ax, nodes):
@@ -54,8 +64,7 @@ def plot_stop_maps(rankings, nodes, top_k=20, output_path=None):
 
     apply_style()
 
-    # start from a pale grey-blue so low scores fade into the background
-    cmap = LinearSegmentedColormap.from_list("blues", ["#e3ebf5"] + BLUES[1:])
+    cmap = LinearSegmentedColormap.from_list("stops", STOP_COLORS)
     coordinates = nodes.set_index("node_id")[["lat", "lon"]]
 
     n_columns = 2 if len(rankings) > 1 else 1
@@ -79,7 +88,7 @@ def plot_stop_maps(rankings, nodes, top_k=20, output_path=None):
             df_map["lon"],
             df_map["lat"],
             c=df_map["percentile"],
-            s=2 + 30 * (df_map["percentile"] / 100) ** 6,
+            s=2 + 40 * (df_map["percentile"] / 100) ** 6,
             cmap=cmap,
             vmin=0,
             vmax=100,
