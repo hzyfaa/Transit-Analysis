@@ -331,3 +331,142 @@ def test_main_rejects_a_sample_size_below_one(gtfs_folder, monkeypatch):
 
     with pytest.raises(SystemExit):
         main()
+
+
+@pytest.fixture
+def distance_folder(tmp_path):
+    """Write a tiny GTFS dataset whose stop times include shape_dist_traveled."""
+    tables = {
+        "routes": {"route_id": ["R1"]},
+        "stops": {
+            "stop_id": ["A", "B", "C"],
+            "stop_name": ["Alpha", "Beta", "Gamma"],
+            "stop_lat": [51.000, 51.009, 51.027],
+            "stop_lon": [-114.0, -114.0, -114.0],
+        },
+        "trips": {
+            "route_id": ["R1"],
+            "service_id": ["WK"],
+            "trip_id": ["T1"],
+        },
+        "stop_times": {
+            "trip_id": ["T1", "T1", "T1"],
+            "stop_id": ["A", "B", "C"],
+            "stop_sequence": [1, 2, 3],
+            "shape_dist_traveled": [0.0, 1.0, 3.0],
+        },
+        "calendar": {
+            "service_id": ["WK"],
+            "monday": [1],
+            "tuesday": [1],
+            "wednesday": [1],
+            "thursday": [1],
+            "friday": [1],
+            "saturday": [0],
+            "sunday": [0],
+            "start_date": [20261101],
+            "end_date": [20261231],
+        },
+    }
+
+    for name, columns in tables.items():
+        pd.DataFrame(columns).to_csv(tmp_path / f"{name}.txt", index=False)
+
+    return tmp_path
+
+
+def test_pipeline_adds_straight_line_and_route_distances(distance_folder):
+    nodes, connections, edges = run_data_pipeline(distance_folder, "2026-11-09")
+
+    assert list(edges.columns) == [
+        "from_stop_id",
+        "to_stop_id",
+        "frequency",
+        "route_count",
+        "distance_km",
+        "route_distance_km",
+    ]
+    assert edges["distance_km"].tolist() == pytest.approx([1.0008, 2.0016], rel=1e-3)
+    assert edges["route_distance_km"].tolist() == pytest.approx([1.0, 2.0])
+
+
+def test_pipeline_has_only_straight_line_distances_without_shape_distances(gtfs_folder):
+    nodes, connections, edges = run_data_pipeline(gtfs_folder, "2026-11-09")
+
+    assert "distance_km" in edges.columns
+    assert "route_distance_km" not in edges.columns
+
+
+def test_pipeline_skips_route_distances_in_the_wrong_units(distance_folder, capsys):
+    stop_times = pd.read_csv(distance_folder / "stop_times.txt")
+    stop_times["shape_dist_traveled"] *= 1000
+    stop_times.to_csv(distance_folder / "stop_times.txt", index=False)
+
+    nodes, connections, edges = run_data_pipeline(distance_folder, "2026-11-09")
+
+    assert "route_distance_km" not in edges.columns
+    assert "Route distances skipped" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize(
+    "distance_weight, expected_measure",
+    [
+        ("distance_km", "distance_betweenness"),
+        ("route_distance_km", "route_distance_betweenness"),
+    ],
+)
+def test_graph_analysis_can_add_distance_betweenness(
+        distance_folder, distance_weight, expected_measure):
+    nodes, connections, edges = run_data_pipeline(distance_folder, "2026-11-09")
+
+    graph, rankings = run_graph_analysis(
+        nodes, edges, distance_weight=distance_weight
+    )
+
+    # the fewest-connections betweenness is kept next to the distance-based one
+    assert {"betweenness", expected_measure} <= set(rankings)
+    assert list(rankings[expected_measure].columns) == ["stop_id", expected_measure]
+    # B is the only stop between A and C
+    assert rankings[expected_measure]["stop_id"].tolist()[0] == "B"
+    assert graph.edges["A", "B"][distance_weight] > 0
+
+
+def test_sampled_distance_betweenness_uses_its_own_name(distance_folder):
+    nodes, connections, edges = run_data_pipeline(distance_folder, "2026-11-09")
+
+    graph, rankings = run_graph_analysis(
+        nodes,
+        edges,
+        betweenness_sample_size=3,
+        distance_weight="route_distance_km",
+    )
+
+    assert {"approx_betweenness", "approx_route_distance_betweenness"} <= set(rankings)
+    assert "route_distance_betweenness" not in rankings
+
+
+def test_main_saves_distance_betweenness_and_compares_it(distance_folder, tmp_path, monkeypatch):
+    results_dir = tmp_path / "results"
+
+    monkeypatch.setattr(
+        "sys.argv",
+        [
+            "main.py",
+            "--data-dir", str(distance_folder),
+            "--date", "2026-11-09",
+            "--results-dir", str(results_dir),
+            "--top-k", "2",
+            "--distance-weight", "distance_km",
+        ],
+    )
+
+    main()
+
+    saved_dir = results_dir / "2026-11-09"
+    comparisons = pd.read_csv(saved_dir / "ranking_comparisons.csv")
+
+    assert (saved_dir / "distance_betweenness.csv").is_file()
+    assert (saved_dir / "betweenness.csv").is_file()
+    # five measures give ten distinct pairs
+    assert len(comparisons) == 10
+    assert "distance_betweenness" in set(comparisons["measure_1"]) | set(comparisons["measure_2"])

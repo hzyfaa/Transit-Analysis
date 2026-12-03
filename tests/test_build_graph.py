@@ -82,3 +82,21 @@ def test_rejects_out_of_range_coordinates(nodes, edges):
 
     with pytest.raises(ValueError, match="Latitude out of range"):
         build_transit_graph(nodes, edges)
+
+
+def test_distance_columns_are_stored_on_the_edges(nodes, edges):
+    edges["distance_km"] = [1.5, 1.5]
+    edges["route_distance_km"] = [2.0, None]
+
+    graph = build_transit_graph(nodes, edges)
+
+    assert graph.edges["A", "B"]["distance_km"] == 1.5
+    assert graph.edges["A", "B"]["route_distance_km"] == 2.0
+    # an unknown distance is left off the edge instead of stored as NaN
+    assert "route_distance_km" not in graph.edges["B", "A"]
+
+
+def test_edges_have_no_distance_attributes_without_distance_columns(nodes, edges):
+    graph = build_transit_graph(nodes, edges)
+
+    assert set(graph.edges["A", "B"]) == {"frequency", "route_count"}

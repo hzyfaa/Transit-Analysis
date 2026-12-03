@@ -5,7 +5,11 @@ Generates individual trip connections and aggregates
 repeated connections into scheduled frequencies.
 """
 
+import numpy as np
 import pandas as pd
+
+# average radius of the Earth in kilometres
+EARTH_RADIUS_KM = 6371.0088
 
 def build_nodes (df_stops, cols):
     """
@@ -73,95 +77,104 @@ def aggregate_connections(df_trip_connections):
         .reset_index()
     )
 
-# def build_connections(df_stop_times, df_trips):
-#     """
-#     Build connections DataFrame from stop_times, trips, and routes DataFrames.
+def add_connection_distances(df_aggregated_edges, df_nodes):
+    """
+    Add distance_km, the straight-line distance between the two stops of each edge.
 
-#     Parameters:
-#     - df_stop_times: DataFrame containing stop times information.
-#     - df_trips: DataFrame containing trip information.
+    Subtracting latitudes and longitudes directly does not work because a
+    degree of longitude is shorter than a degree of latitude. The haversine
+    formula gives the distance between two points on the Earth instead.
+    """
 
-#     Returns:
-#     - DataFrame with columns: trip_id, route_id, from_node_id, to_node_id
-#     - DataFrame with columns: from_stop_id, to_stop_id, route_count
-#     - DataFrame with columns: route_id, direction_id, trip_id, stop_sequence
-#     """
-#     # Merge stop_times with trips to get route_id
-#     df_merged = pd.merge(df_stop_times, df_trips, on='trip_id', how='inner')
+    coordinates = df_nodes.set_index("node_id")[["lat", "lon"]].astype(float)
 
-#     # Sort by trip_id and stop_sequence to ensure correct order
-#     df_merged.sort_values(by=['trip_id', 'stop_sequence'], inplace=True)
+    start = coordinates.loc[df_aggregated_edges["from_stop_id"]].to_numpy()
+    end = coordinates.loc[df_aggregated_edges["to_stop_id"]].to_numpy()
 
-#     # Group stops into ordered sequences for each trip
-#     df_sequenced = (
-#         df_merged
-#         .groupby(
-#             ["route_id", "direction_id", "trip_id"],
-#             dropna=False
-#         )["stop_id"]
-#         .agg(tuple)
-#         .reset_index(name="stop_sequence")
-#     )
+    lat_1, lon_1 = np.radians(start[:, 0]), np.radians(start[:, 1])
+    lat_2, lon_2 = np.radians(end[:, 0]), np.radians(end[:, 1])
 
-#     df_unique_sequences = df_sequenced.drop_duplicates(
-#         subset=["route_id", "direction_id", "stop_sequence"]
-#     )
+    a = (
+        np.sin((lat_2 - lat_1) / 2) ** 2
+        + np.cos(lat_1) * np.cos(lat_2) * np.sin((lon_2 - lon_1) / 2) ** 2
+    )
 
-#     # Generate consecutive stop connections
-#     connections = []
+    df_edges = df_aggregated_edges.copy()
+    df_edges["distance_km"] = 2 * EARTH_RADIUS_KM * np.arcsin(np.sqrt(a))
 
-#     for row in df_unique_sequences.itertuples(index=False):
-#         sequence = row.stop_sequence
+    return df_edges
 
-#         for from_stop, to_stop in zip(sequence, sequence[1:]):
-#             connections.append({
-#                 "route_id": row.route_id,
-#                 "direction_id": row.direction_id,
-#                 "from_stop_id": from_stop,
-#                 "to_stop_id": to_stop
-#             })
+def add_route_distances(df_aggregated_edges, df_stop_times, df_active_trips):
+    """
+    Add route_distance_km, the distance along the route between the two stops of each edge.
 
-#     df_connections = pd.DataFrame(connections)
+    stop_times has a shape_dist_traveled value for each stop, which is how far
+    along the trip the stop is. Subtracting it for two stops in a row gives the
+    distance between them. The values must be in kilometres, which is checked
+    against distance_km. If an edge has no usable value it uses distance_km.
+    """
 
-#     # Count each route only once per directed connection
-#     df_route_connections = df_connections.drop_duplicates(
-#         subset=["route_id", "from_stop_id", "to_stop_id"]
-#     )
+    selected = df_stop_times.loc[
+        df_stop_times["trip_id"].isin(df_active_trips["trip_id"]),
+        ["trip_id", "stop_id", "stop_sequence", "shape_dist_traveled"],
+    ].copy()
 
-#     # Aggregate connections across routes
-#     df_aggregated = (
-#         df_route_connections
-#         .groupby(["from_stop_id", "to_stop_id"])
-#         .agg(route_count=("route_id", "nunique"))
-#         .reset_index()
-#     )
+    selected["stop_sequence"] = pd.to_numeric(
+        selected["stop_sequence"], errors="raise"
+    )
+    selected["shape_dist_traveled"] = pd.to_numeric(
+        selected["shape_dist_traveled"], errors="raise"
+    )
 
-#     return df_route_connections, df_aggregated, df_unique_sequences
+    selected = selected.sort_values(["trip_id", "stop_sequence"])
 
-# if __name__ == "__main__":
-#     from load_gtfs import load_gtfs_file
+    # next stop in each trip, same idea as build_trip_connections
+    by_trip = selected.groupby("trip_id")
+    selected["to_stop_id"] = by_trip["stop_id"].shift(-1)
+    selected["to_shape_dist"] = by_trip["shape_dist_traveled"].shift(-1)
 
-#     # Load GTFS 
-#     df_stop = load_gtfs_file("stops.txt")
-#     df_stop_times = load_gtfs_file("stop_times.txt")
-#     df_trips = load_gtfs_file("trips.txt")
+    pairs = (
+        selected.dropna(subset=["to_stop_id"])
+        .rename(columns={"stop_id": "from_stop_id"})
+    )
+    pairs["route_distance_km"] = (
+        pairs["to_shape_dist"] - pairs["shape_dist_traveled"]
+    )
 
-#     # Build nodes
-#     df_stops = build_nodes(df_stop, ["stop_id", "stop_name", "stop_lat", "stop_lon"])
+    # zero or negative distances are bad data so they are treated as missing
+    pairs.loc[pairs["route_distance_km"] <= 0, "route_distance_km"] = np.nan
 
-#     # Build connections
-#     df_route_connections, df_aggregated, df_unique_sequences = build_connections(df_stop_times, df_trips)
+    # many trips share an edge, so take the median of their distances
+    edge_distances = (
+        pairs
+        .groupby(["from_stop_id", "to_stop_id"])["route_distance_km"]
+        .median()
+        .reset_index()
+    )
 
-#     # Save the resulting DataFrames to CSV files
-#     PROJECT_ROOT = Path(__file__).resolve().parent.parent.parent
-    
-#     CSV_DIR = PROJECT_ROOT / "data" / "processed" / "ct_gtfs"
+    df_edges = df_aggregated_edges.merge(
+        edge_distances,
+        on=["from_stop_id", "to_stop_id"],
+        how="left",
+        validate="one_to_one",
+    )
 
-#     # Create the output folder if it doesn't exist yet
-#     CSV_DIR.mkdir(parents=True, exist_ok=True)
+    # route distances should be close to the straight-line ones
+    if "distance_km" in df_edges.columns:
+        ratio = (
+            (df_edges["route_distance_km"] / df_edges["distance_km"])
+            .replace([np.inf, -np.inf], np.nan)
+            .median()
+        )
 
-#     df_stops.to_csv(CSV_DIR / "nodes.csv", index=False)
+        if pd.notna(ratio) and not 0.5 <= ratio <= 2:
+            raise ValueError(
+                "shape_dist_traveled does not look like kilometres: the typical "
+                f"route distance is {ratio:.3g} times the straight-line distance."
+            )
 
-#     df_route_connections.to_csv(CSV_DIR / "route_connections.csv", index=False)
-#     df_aggregated.to_csv(CSV_DIR / "aggregated_edges.csv", index=False)
-#     df_unique_sequences.to_csv(CSV_DIR / "unique_sequences.csv", index=False)
+        df_edges["route_distance_km"] = df_edges["route_distance_km"].fillna(
+            df_edges["distance_km"]
+        )
+
+    return df_edges

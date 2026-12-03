@@ -12,6 +12,7 @@ from visualization.connectivity import plot_connectivity
 from visualization.maps import plot_removal_maps, plot_stop_maps
 from visualization.rankings import plot_ranking_comparison, plot_top_stops
 from visualization.scalability import plot_scalability
+from visualization.style import get_color, get_label
 
 
 @pytest.fixture(autouse=True)
@@ -209,3 +210,12 @@ def test_script_saves_the_figures(tmp_path, nodes, rankings):
     assert (figures_dir / "stop_maps.png").exists()
     assert (figures_dir / "removal_maps.png").exists()
     assert not (figures_dir / "connectivity.png").exists()
+
+
+def test_distance_measures_have_their_own_label_and_color():
+    for measure in ["distance_betweenness", "route_distance_betweenness"]:
+        assert get_label(measure) != measure
+        assert get_color(measure) != get_color("betweenness")
+
+    # the sampled version keeps the colour of its measure
+    assert get_color("approx_route_distance_betweenness") == get_color("route_distance_betweenness")
