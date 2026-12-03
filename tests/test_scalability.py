@@ -179,6 +179,16 @@ def test_exact_betweenness_is_skipped_on_big_graphs(workload, stops):
     assert not exact["exceeded_limit"]
 
 
+def test_a_limit_of_zero_says_exact_betweenness_was_turned_off(workload, stops):
+    result = run_scalability_experiments(
+        workload, stops, exact_betweenness_max_nodes=0
+    )
+
+    exact = result[result["stage"] == "exact_betweenness"].iloc[0]
+
+    assert exact["status"] == "skipped: exact betweenness turned off"
+
+
 def test_exact_betweenness_can_run_less_often(workload, stops):
     result = run_scalability_experiments(workload, stops, runs=2, exact_runs=1)
 

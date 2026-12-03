@@ -227,9 +227,15 @@ def run_scalability_experiments(
         df_workload["status"] = "completed"
 
         if not run_exact:
+            # a limit of 0 means exact betweenness was turned off
+            if exact_betweenness_max_nodes <= 0:
+                reason = "skipped: exact betweenness turned off"
+            else:
+                reason = f"skipped: more than {exact_betweenness_max_nodes:,} stops"
+
             df_skipped = pd.DataFrame([{
                 "stage": "exact_betweenness",
-                "status": f"skipped: more than {exact_betweenness_max_nodes:,} stops",
+                "status": reason,
             }])
             df_workload = pd.concat([df_workload, df_skipped], ignore_index=True)
 
