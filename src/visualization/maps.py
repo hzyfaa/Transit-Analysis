@@ -102,7 +102,7 @@ def plot_stop_maps(rankings, nodes, top_k=20, output_path=None):
 
         ax.scatter(
             top["lon"], top["lat"], s=60, facecolors="none",
-            edgecolors="#191919", linewidths=0.8,
+            edgecolors="#ff0000", linewidths=0.8,
         )
 
         ax.set_title(f"{get_label(measure)}", loc="left")
