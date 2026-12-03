@@ -17,7 +17,7 @@ The project is organized into stages that transform GTFS schedules into graph in
 | Centrality analysis | Rank stops using degree, weighted degree, betweenness, and PageRank. | Implemented |
 | Ranking evaluation | Compare centrality rankings using Kendall’s tau-b and top-k overlap. | Implemented |
 | Connectivity experiments | Measure changes in connectivity following targeted and random removals. | Implemented |
-| Scalability benchmarking | Measure runtime and memory usage as schedule workloads and graph sizes increase. | Planned |
+| Scalability benchmarking | Measure runtime and memory usage as schedule workloads and graph sizes increase. | Implemented |
 | Visualization and reporting | Present rankings, connectivity results, and computational performance. | Planned |
 
 The main command currently prepares graph inputs, constructs the directed graph, and calculates four stop rankings. Use `--skip-analysis` to run data preparation only.
@@ -26,38 +26,68 @@ Centrality calculations use NetworkX, with project code preparing inputs and org
 
 ## Structure
 
-The following shows the main project directories and files. Local environments, caches, and auxiliary data folders are omitted.
+The following shows the project directories and files. Local environments, caches, and auxiliary data folders are omitted.
 
 ```text
 Transit-Analysis/
 ├── data/
 │   ├── raw/
-│   │   ├── CT_GTFS/                # Calgary GTFS snapshot included in Git
-│   │   └── OVAPI_GTFS/             # Separately obtained OVapi snapshot (ignored by Git, read below)
+│   │   ├── CT_GTFS/                       # Calgary GTFS snapshot included in Git
+│   │   └── OVAPI_GTFS/                    # Separately obtained OVapi snapshot (ignored by Git, read below)
 │   └── processed/
-│       ├── calgary/               # Generated date-specific Calgary tables
-│       └── ovapi/                 # Generated date-specific OVapi tables
+│       ├── calgary/<date>/                # Generated date-specific Calgary tables
+│       │   ├── nodes.csv                  # Stops visited by active trips
+│       │   ├── trip_connections.csv       # Individual traversals between consecutive stops
+│       │   └── aggregated_edges.csv       # Unique directed connections with frequency and route count
+│       └── ovapi/<date>/                  # Generated date-specific OVapi tables (same files)
 ├── src/
-│   ├── main.py                    # Entry point
+│   ├── main.py                            # Entry point: data preparation, graph, and rankings
+│   ├── run_approximation.py               # Runs the approximate betweenness experiment
+│   ├── run_connectivity.py                # Runs the stop-removal connectivity experiment
+│   ├── run_scalability.py                 # Runs the scalability experiment
 │   ├── data_processing/
-│   │   ├── load_gtfs.py           # GTFS table loading
-│   │   ├── validate_gtfs.py       # Project-specific validation checks
-│   │   ├── service_calendar.py    # Active-service and trip selection
-│   │   └── build_connections.py   # Stop connections and frequency aggregation
-│   ├── graph/                     # Directed graph construction
-│   ├── algorithms/                # Degree, betweenness, and PageRank
-│   ├── evaluation/                # Ranking comparisons
-│   ├── experiments/               # Connectivity, approximation, and scalability
-│   ├── benchmarking/              # Runtime and memory measurement
-│   └── visualization/             # Plots for analysis and experiment results
-├── tests/                         # Automated tests
+│   │   ├── load_gtfs.py                   # GTFS table loading
+│   │   ├── validate_gtfs.py               # Project-specific validation checks
+│   │   ├── service_calendar.py            # Active-service and trip selection
+│   │   └── build_connections.py           # Stop connections and frequency aggregation
+│   ├── graph/
+│   │   └── build_graph.py                 # Directed graph construction
+│   ├── algorithms/
+│   │   ├── degree.py                      # Degree and weighted degree
+│   │   ├── betweenness.py                 # Exact and approximate betweenness
+│   │   └── pagerank.py                    # PageRank
+│   ├── evaluation/
+│   │   └── ranking_comparison.py          # Kendall's tau-b and top-k overlap between rankings
+│   ├── experiments/
+│   │   ├── approximation.py               # Approximate versus exact betweenness
+│   │   ├── connectivity.py                # Targeted and random stop removals
+│   │   └── scalability.py                 # Growing workloads and per-stage benchmarks
+│   ├── benchmarking/
+│   │   └── benchmark.py                   # Runtime and memory measurement
+│   └── visualization/                     # Plots for analysis and experiment results (not implemented yet)
+│       ├── rankings.py                    # Top-ranked stops and ranking comparisons
+│       ├── connectivity.py                # Connectivity under stop removal
+│       └── scalability.py                 # Runtime and memory against workload size
+├── tests/                                 # Automated tests
 ├── outputs/
-│   ├── figures/                   # Location for analysis figures
-│   └── results/                   # Location for analysis results
-├── .gitignore                     # Files and directories excluded from Git
-├── .python-version                # Project Python version
-├── pyproject.toml                 # Dependencies and project configuration
-├── uv.lock                        # Locked dependency versions
+│   ├── figures/                           # Location for analysis figures
+│   └── results/
+│       ├── calgary/<date>/                # Calgary results
+│       │   ├── degree.csv                 # Degree ranking
+│       │   ├── weighted_degree.csv        # Weighted degree ranking
+│       │   ├── betweenness.csv            # Exact betweenness ranking
+│       │   ├── pagerank.csv               # PageRank ranking
+│       │   ├── ranking_comparisons.csv    # Tau-b and top-k overlap for all ranking pairs
+│       │   ├── approximation.csv          # Sample size and seed results
+│       │   ├── connectivity.csv           # Every removal trial
+│       │   ├── connectivity_summary.csv   # Average and spread of the trials
+│       │   ├── scalability_trips.csv      # Scalability results, sampling trips
+│       │   └── scalability_routes.csv     # Scalability results, sampling routes
+│       └── ovapi/<date>/                  # OVapi results (same kinds of files)
+├── .gitignore                             # Files and directories excluded from Git
+├── .python-version                        # Project Python version
+├── pyproject.toml                         # Dependencies and project configuration
+├── uv.lock                                # Locked dependency versions
 └── README.md
 ```
 
@@ -221,12 +251,16 @@ The `--output-dir` and `--results-dir` options control separate outputs:
 | `--results-dir` | Save calculated ranking tables. |
 | `--skip-analysis` | Stop after data preparation. No rankings are calculated or saved. |
 | `--top-k` | Number of stops in each top-k selection. Defaults to 50 (must be between 1 and the number of active stops). |
+| `--betweenness-sample-size` | Use sampled betweenness from this many source stops instead of exact betweenness. |
+| `--betweenness-seed` | Random seed for sampled betweenness. Defaults to 0. |
 
 Both output-directory options can be supplied in the same command. Omitting `--results-dir` still calculates and prints rankings but does not save ranking CSV files.
 
+If `--results-dir` is given without `--output-dir`, the prepared tables are also saved to `data/processed/<name of the results folder>/<date>/`. For `--results-dir outputs/results/calgary` this is `data/processed/calgary/2026-11-09/`, the folder the experiment commands below read from.
+
 Use separate results directories for different datasets. Repeating a run with the same results directory and date replaces the ranking files.
 
-The main command currently always uses exact betweenness when analysis is enabled. Full exact betweenness on OVapi has not yet been validated as part of the project workflow. Use the data-preparation-only command for its initial setup. Sampled-betweenness experiments can be run separately using the command below.
+By default, the main command uses exact betweenness. For very large datasets such as OVapi, exact betweenness is too slow, so use `--betweenness-sample-size` to estimate it from a sample of source stops. The sampled scores are printed, compared, and saved as `approx_betweenness` (including `approx_betweenness.csv`), never as `betweenness`, so they cannot be mistaken for exact scores. Sampled-betweenness experiments that compare sample sizes with exact results can be run separately using the command below.
 
 ## 6. Evaluate approximate betweenness
 
@@ -271,7 +305,8 @@ size of the largest strongly connected component (SCC) is recorded.
   be reproduced.
 * `--measures` selects the rankings used for targeted removals (default:
   degree, weighted_degree, betweenness, pagerank). Each needs a
-  `<name>.csv` file in `--rankings-dir`.
+  `<name>.csv` file in `--rankings-dir`. A ranking that is not one of these
+  four, such as `approx_betweenness`, uses the column with its own name as the score.
 
 The command saves:
 
@@ -285,3 +320,145 @@ SCC of the original graph. Ranking-based removals are deterministic, so they
 have a single trial and no spread. Ties in a ranking are broken by ascending
 string stop ID, which means that the stops removed from a large group of
 tied scores (common with degree) are chosen by stop ID rather than importance.
+
+## 8. Run scalability experiments
+
+Scalability experiments process progressively larger workloads taken from one
+service date, and measure each pipeline stage separately. Run a small pilot
+first to see how long a dataset takes, then set limits for the full run.
+
+Pilot (one run, three workloads, no exact betweenness):
+
+```bash
+uv run --locked python src/run_scalability.py --data-dir data/raw/CT_GTFS --date 2026-11-09 --output-file outputs/results/calgary/2026-11-09/scalability_pilot.csv --fractions 0.1 0.5 1.0 --runs 1 --exact-betweenness-max-nodes 0
+```
+
+Full experiment, once with sampled trips and once with sampled routes:
+
+```bash
+uv run --locked python src/run_scalability.py --data-dir data/raw/CT_GTFS --date 2026-11-09 --output-file outputs/results/calgary/2026-11-09/scalability_trips.csv --select-by trips --runs 3 --exact-betweenness-max-nodes 0
+uv run --locked python src/run_scalability.py --data-dir data/raw/CT_GTFS --date 2026-11-09 --output-file outputs/results/calgary/2026-11-09/scalability_routes.csv --select-by routes --runs 3
+```
+
+Exact betweenness is skipped in the first command because sampling trips
+barely changes the graph (the number of stops changes by only about 6%), so its
+time would be the same for every workload. It is measured in the second command,
+where the graph grows with the workload, and its largest workload is the full
+Calgary graph. Exact betweenness is run once per workload by default, since
+the other stages are repeated but one run of it already takes about a minute.
+
+* `--select-by trips` keeps a fraction of the trips. This adds schedule
+  records without adding many stops or connections, which separates workload
+  growth from graph growth.
+* `--select-by routes` keeps a fraction of the routes with all of their trips,
+  so the numbers of stops and connections grow as well.
+* `--fractions` sets the workload sizes (default: 0.1 0.25 0.5 0.75 1.0). Smaller
+  workloads are always contained in larger ones for the same `--seed`.
+* `--runs` repeats every stage (default: 3). The median and the range of the
+  timings are reported.
+* `--exact-runs` repeats exact betweenness (default: 1), because it is much
+  slower than the other stages.
+* `--betweenness-sample-size` sets the source stops used for approximate
+  betweenness (default: 100).
+* `--exact-betweenness-max-nodes` skips exact betweenness for larger graphs
+  (default: 10000). Use 0 to skip it completely. Exact betweenness is by far
+  the slowest stage (about a minute per run for Calgary).
+* `--max-seconds` and `--max-memory-mb` mark stages that go over a limit in the
+  `exceeded_limit` column. Choose them after the pilot run.
+
+Each row of the output file describes one stage of one workload:
+
+| Column | Contents |
+|---|---|
+| `workload_size` | Fraction of the trips (or routes) in the workload. |
+| `n_trips`, `n_stop_times` | Number of trips and schedule records. |
+| `n_traversals`, `n_nodes`, `n_edges` | Scheduled connections, stops, and unique directed connections. |
+| `largest_scc_size` | Stops in the largest strongly connected component. |
+| `stage`, `status` | Pipeline stage, and whether it ran or was skipped. |
+| `betweenness_sample_size`, `seed` | Settings used for approximate betweenness. |
+| `runs`, `median_seconds`, `min_seconds`, `max_seconds` | Number of repeats and their timings. |
+| `peak_memory_mb` | Highest memory used by the whole Python process (measured with psutil). |
+| `memory_increase_mb` | How far that peak rose above the memory in use before the stage started. |
+| `traced_peak_mb` | The most memory that Python, pandas, and NumPy allocated during one extra run of the stage (measured with tracemalloc). Empty for exact betweenness, which is too slow to trace. |
+| `exceeded_limit` | Whether the stage went over `--max-seconds` or `--max-memory-mb`. |
+
+The stages are `data_preparation` (connections and aggregation, not file
+reading), `graph_construction`, `degree`, `weighted_degree`, `pagerank`,
+`approx_betweenness`, and `exact_betweenness`.
+
+Memory is measured for the whole process, which also holds the loaded dataset,
+and Python often reuses memory it has already been given. For small workloads
+`peak_memory_mb` stays almost flat and `memory_increase_mb` can be close to zero.
+`traced_peak_mb` is the better measure of how much memory each stage needs as the
+workload grows. It comes from a separate run, so it does not affect the timings.
+Compare memory between workloads rather than reading single values, and use the
+same computer and software environment for all runs.
+
+
+## 9. Run the pipeline on OVapi
+
+OVapi is much larger than Calgary, so run it in stages and check each stage
+before starting the next.
+
+1. Save the snapshot you download. The `gtfs-nl.zip` file on OVapi is
+   replaced regularly, and identifiers can differ between versions. Keep a
+   copy with its download date in the file name, and record the `feed_version`
+   shown in `feed_info.txt`. Results are only comparable for the same version.
+2. Extract the text files directly into `data/raw/OVAPI_GTFS/`.
+3. Find the service dates of that snapshot. A date outside them stops with an
+   error that states the available range:
+
+   ```bash
+   uv run --locked python src/main.py --data-dir data/raw/OVAPI_GTFS --date 2000-01-01 --skip-analysis
+   ```
+
+4. Validate the dataset (this loads every file, so it needs several GB of
+   memory and takes a while):
+
+   ```bash
+   uv run --locked python src/data_processing/validate_gtfs.py --data-dir data/raw/OVAPI_GTFS
+   ```
+
+5. Calculate rankings with sampled betweenness. This also saves the prepared
+   graph tables to `data/processed/ovapi/`. Use a date inside the range, ideally
+   a Monday so it is comparable with the Calgary date:
+
+   ```bash
+   uv run --locked python src/main.py --data-dir data/raw/OVAPI_GTFS --date YYYY-MM-DD --results-dir outputs/results/ovapi --betweenness-sample-size 100 --betweenness-seed 0
+   ```
+
+6. Run the scalability experiment (exact betweenness is skipped automatically
+   for graphs over 10,000 stops):
+
+   ```bash
+   uv run --locked python src/run_scalability.py --data-dir data/raw/OVAPI_GTFS --date YYYY-MM-DD --dataset-name ovapi --output-file outputs/results/ovapi/YYYY-MM-DD/scalability_trips.csv --select-by trips --runs 3
+   ```
+
+For connectivity experiments on sampled rankings, name the ranking in
+`--measures`, for example `--measures degree weighted_degree approx_betweenness pagerank`.
+
+## 10. Run the whole project (Calgary)
+
+Run these from the repository root. Each command needs the files made by the
+one before it, so run them in this order. The first two are only needed once.
+
+```bash
+uv sync --locked
+uv run --locked python -m pytest -q
+uv run --locked python src/data_processing/validate_gtfs.py --data-dir data/raw/CT_GTFS
+uv run --locked python src/main.py --data-dir data/raw/CT_GTFS --date 2026-11-09 --results-dir outputs/results/calgary
+uv run --locked python src/run_approximation.py --graph-input-dir data/processed/calgary/2026-11-09 --exact-ranking outputs/results/calgary/2026-11-09/betweenness.csv --output-file outputs/results/calgary/2026-11-09/approximation.csv --sample-sizes 50 100 250 500 --seeds 0 1 2 --top-k 50
+uv run --locked python src/run_connectivity.py --graph-input-dir data/processed/calgary/2026-11-09 --rankings-dir outputs/results/calgary/2026-11-09 --output-dir outputs/results/calgary/2026-11-09 --removal-percentages 0 1 2 5 10 20 --trials 20 --seed 0
+uv run --locked python src/run_scalability.py --data-dir data/raw/CT_GTFS --date 2026-11-09 --output-file outputs/results/calgary/2026-11-09/scalability_trips.csv --select-by trips --runs 3 --exact-betweenness-max-nodes 0
+uv run --locked python src/run_scalability.py --data-dir data/raw/CT_GTFS --date 2026-11-09 --output-file outputs/results/calgary/2026-11-09/scalability_routes.csv --select-by routes --runs 3
+```
+
+| Command | What it does | Approximate time |
+|---|---|---|
+| `main.py` | Prepares the graph tables, calculates the four rankings, and compares them. | 1 to 2 minutes |
+| `run_approximation.py` | Compares sampled betweenness with the exact ranking. | 1 minute |
+| `run_connectivity.py` | Removes stops by each ranking and at random. | A few seconds |
+| `run_scalability.py` (trips) | Times each stage on 10% to 100% of the trips. | 1 to 2 minutes |
+| `run_scalability.py` (routes) | Same for routes, including exact betweenness. | About 3 minutes |
+
+All results are saved in `outputs/results/calgary/2026-11-09/` (see the Structure section for the files). Times depend on the computer. For OVapi, follow section 9 instead.

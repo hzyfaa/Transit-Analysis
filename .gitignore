@@ -3,6 +3,11 @@ __pycache__/
 *.py[cod]
 .venv/
 
+# Test and tool caches
+.pytest_cache/
+.ruff_cache/
+.ipynb_checkpoints/
+
 # Environment files
 .env
 
@@ -11,8 +16,16 @@ __pycache__/
 .idea/
 *.iml
 
+# Operating system
+.DS_Store
+Thumbs.db
+
+# Logs
+*.log
+
 # # Datasets
 /data/raw/OVAPI_GTFS/
+/data/raw/*.zip
 
 # # Generated results
 # outputs/figures/*
@@ -21,3 +34,4 @@ __pycache__/
 # Generated date-specific graph inputs
 /data/processed/calgary/
 /data/processed/ovapi/
+/data/processed/ct_gtfs/

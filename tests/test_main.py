@@ -5,6 +5,12 @@ import math
 from main import main, run_data_pipeline, run_graph_analysis
 
 
+@pytest.fixture(autouse=True)
+def run_in_temp_folder(tmp_path, monkeypatch):
+    # main.py can write to data/processed, so keep that inside pytest's temporary folder
+    monkeypatch.chdir(tmp_path)
+
+
 @pytest.fixture
 def gtfs_folder(tmp_path):
     """Write a tiny GTFS dataset: 2 weekday trips on R1, 1 on R2, 1 on Saturday."""
@@ -132,6 +138,27 @@ def test_graph_analysis_builds_graph_from_pipeline_tables(gtfs_folder):
     assert pagerank["B"] > pagerank["A"]
 
 
+def test_main_saves_graph_tables_next_to_the_results(gtfs_folder, tmp_path, monkeypatch):
+    # only --results-dir is given, the experiment scripts still need these tables
+    monkeypatch.setattr(
+        "sys.argv",
+        [
+            "main.py",
+            "--data-dir", str(gtfs_folder),
+            "--date", "2026-11-09",
+            "--results-dir", str(tmp_path / "outputs" / "results" / "calgary"),
+            "--top-k", "2",
+        ],
+    )
+
+    main()
+
+    processed_dir = tmp_path / "data" / "processed" / "calgary" / "2026-11-09"
+
+    assert (processed_dir / "nodes.csv").is_file()
+    assert (processed_dir / "aggregated_edges.csv").is_file()
+
+
 def test_main_saves_ranking_comparisons(gtfs_folder, tmp_path, monkeypatch):
     # keep generated files in pytest's temporary directory
     results_dir = tmp_path / "results"
@@ -195,3 +222,112 @@ def test_main_saves_ranking_comparisons(gtfs_folder, tmp_path, monkeypatch):
     # adding comparison output must preserve the existing ranking exports
     for measure in ["degree", "weighted_degree", "betweenness", "pagerank"]:
         assert (saved_dir / f"{measure}.csv").is_file()
+
+
+@pytest.fixture
+def calendar_dates_only_folder(tmp_path):
+    """Write a tiny GTFS dataset with calendar_dates.txt only (the OVapi arrangement)."""
+    tables = {
+        "routes": {"route_id": ["R1"]},
+        "stops": {
+            "stop_id": ["A", "B", "C"],
+            "stop_name": ["Alpha", "Beta", "Gamma"],
+            "stop_lat": [52.0, 52.1, 52.2],
+            "stop_lon": [4.0, 4.1, 4.2],
+        },
+        "trips": {
+            "route_id": ["R1", "R1"],
+            "service_id": ["DAY1", "DAY2"],
+            "trip_id": ["T1", "T2"],
+        },
+        "stop_times": {
+            "trip_id": ["T1", "T1", "T1", "T2", "T2"],
+            "stop_id": ["A", "B", "C", "A", "B"],
+            "stop_sequence": [1, 2, 3, 1, 2],
+        },
+        "calendar_dates": {
+            "service_id": ["DAY1", "DAY2"],
+            "date": [20261116, 20261117],
+            "exception_type": [1, 1],
+        },
+    }
+
+    for name, columns in tables.items():
+        pd.DataFrame(columns).to_csv(tmp_path / f"{name}.txt", index=False)
+
+    return tmp_path
+
+
+def test_pipeline_supports_calendar_dates_without_calendar(calendar_dates_only_folder):
+    nodes, connections, edges = run_data_pipeline(
+        calendar_dates_only_folder, "2026-11-16"
+    )
+
+    # only DAY1 runs on 2026-11-16, so only trip T1 contributes
+    assert sorted(nodes["node_id"]) == ["A", "B", "C"]
+    assert len(connections) == 2
+
+
+def test_date_without_service_reports_the_range_for_calendar_dates_only(calendar_dates_only_folder):
+    with pytest.raises(ValueError, match="2026-11-16 to 2026-11-17"):
+        run_data_pipeline(calendar_dates_only_folder, "2026-11-20")
+
+
+def test_graph_analysis_can_use_sampled_betweenness(gtfs_folder):
+    nodes, connections, edges = run_data_pipeline(gtfs_folder, "2026-11-09")
+
+    graph, rankings = run_graph_analysis(
+        nodes, edges, betweenness_sample_size=2, betweenness_seed=1
+    )
+
+    # sampled scores are stored under their own name, never as "betweenness"
+    assert set(rankings) == {
+        "degree", "weighted_degree", "approx_betweenness", "pagerank"
+    }
+    assert list(rankings["approx_betweenness"].columns) == [
+        "stop_id", "approx_betweenness"
+    ]
+    assert set(rankings["approx_betweenness"]["stop_id"]) == {"A", "B", "C"}
+
+
+def test_main_saves_sampled_betweenness_under_its_own_name(gtfs_folder, tmp_path, monkeypatch):
+    results_dir = tmp_path / "results"
+
+    monkeypatch.setattr(
+        "sys.argv",
+        [
+            "main.py",
+            "--data-dir", str(gtfs_folder),
+            "--date", "2026-11-09",
+            "--results-dir", str(results_dir),
+            "--top-k", "2",
+            "--betweenness-sample-size", "2",
+        ],
+    )
+
+    main()
+
+    saved_dir = results_dir / "2026-11-09"
+    comparisons = pd.read_csv(saved_dir / "ranking_comparisons.csv")
+
+    assert (saved_dir / "approx_betweenness.csv").is_file()
+    assert not (saved_dir / "betweenness.csv").exists()
+    assert len(comparisons) == 6
+    assert "approx_betweenness" in set(comparisons["measure_1"]) | set(comparisons["measure_2"])
+    assert "betweenness" not in set(comparisons["measure_1"]) | set(comparisons["measure_2"])
+
+
+def test_main_rejects_a_sample_size_below_one(gtfs_folder, monkeypatch):
+    monkeypatch.setattr(
+        "sys.argv",
+        [
+            "main.py",
+            "--data-dir", str(gtfs_folder),
+            "--date", "2026-11-09",
+            "--top-k", "2",
+            "--betweenness-sample-size", "0",
+        ],
+    )
+
+    with pytest.raises(SystemExit):
+        main()
