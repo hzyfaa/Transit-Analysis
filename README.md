@@ -453,12 +453,14 @@ the `ovapi` folders so the results are kept apart from Calgary.
 The OVapi dataset is excluded from Git (file size is too large) and must be
 obtained separately.
 
-Use the team's retained `NL-20261109.gtfs.zip` snapshot from
-[OVapi](https://gtfs.ovapi.nl/nl/), identified by feed version `9674`.
-The `gtfs-nl.zip` file on OVapi is replaced regularly, and identifiers can
-differ between versions, so keep a copy with its download date in the file
-name and record the `feed_version` shown in `feed_info.txt`. Results are only
-comparable for the same version.
+Use OVapi feed version `9730` ([`NL-20261129.gtfs.zip`](https://gtfs.ovapi.nl/nl/archive/NL-20261129.gtfs.zip) 
+from the OVapi archive). Its `feed_info.txt` lists service from 
+2026-11-29 to 2027-12-11 and `feed_version` `9730`. The committed OVapi results were produced from this version.
+
+OVapi replaces its current feed regularly, and stop identifiers, trips, and
+graph structure can change between versions. Check `feed_version` in
+`feed_info.txt` before running anything. Results are only comparable for the
+same version.
 
 Extract the text files directly into:
 
@@ -476,16 +478,21 @@ OVapi is supported by the shared data-preparation and graph-construction functio
 
 ### Run the stages
 
-The Calgary date, November 9, 2026, is covered by this snapshot. Any date
-inside the service range works, ideally a Monday so it is comparable with
-the Calgary date. Replace `YYYY-MM-DD` below with the date you choose.
+The commands below use December 18, 2026, the service date of the committed
+OVapi results. Another date inside the feed's service range can be used, but
+its results will differ from the committed ones.
 
-1. Find the service dates of that snapshot. A date outside them stops with an
-   error that states the available range:
+1. Check the snapshot and service date. Without `--output-dir` this only
+   prints counts and saves nothing. A date outside the service range stops
+   with an error that states the available range:
 
    ```bash
    uv run --locked python src/main.py --data-dir data/raw/OVAPI_GTFS --date 2026-12-18 --skip-analysis
    ```
+
+   For version `9730` on 2026-12-18 it prints 45,027 nodes, 2,181,231
+   scheduled traversals, and 53,363 unique directed connections. Different
+   counts mean a different feed version.
 
 2. Validate the dataset (this loads every file, so it needs several GB of
    memory and takes a while):
