@@ -1,0 +1,2 @@
+dataset,service_date,stage,input_mb,n_active_trips,n_active_stop_times,runs,median_seconds,min_seconds,max_seconds,peak_memory_mb,memory_increase_mb
+CT_GTFS,2026-11-09,load_gtfs,44.11287307739258,11464,386838,1,0.3347952499752864,0.3347952499752864,0.3347952499752864,289.328125,214.046875
