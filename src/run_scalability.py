@@ -6,6 +6,7 @@ from time import perf_counter
 
 import pandas as pd
 
+from benchmarking.benchmark import BYTES_PER_MB, measure_performance
 from data_processing.load_gtfs import DATA_DIR
 from experiments.scalability import (
     generate_workloads,
@@ -77,13 +78,20 @@ def main(argv=None):
 
     dataset_name = args.dataset_name or args.data_dir.name
 
-    trips, stop_times, stops = load_active_schedule(args.data_dir, args.date)
+    # reading the GTFS files happens once, before the workloads, so it is timed separately
+    (trips, stop_times, stops), loading = measure_performance(
+        load_active_schedule, args.data_dir, args.date, runs=1
+    )
 
     print(f"Dataset: {dataset_name}")
     print(f"Service date: {args.date}")
     print(f"Active trips: {len(trips):,}")
     print(f"Schedule records (stop times): {len(stop_times):,}")
     print(f"Workloads: {sorted(args.fractions)} of the {args.select_by}")
+    print(
+        f"Loading the GTFS files took {loading['median_seconds']:.1f} s "
+        f"(process peak {loading['peak_memory_mb']:,.0f} MB)"
+    )
 
     tables = []
     start = perf_counter()
@@ -135,6 +143,28 @@ def main(argv=None):
         "peak_memory_mb",
     ]].round(3).to_string(index=False))
     print(f"Saved scalability results to: {args.output_file.resolve()}")
+
+    # the files load_active_schedule reads, so the loading cost can be related to input size
+    loaded_files = ["calendar.txt", "calendar_dates.txt", "trips.txt", "stop_times.txt", "stops.txt"]
+    input_mb = sum(
+        (args.data_dir / name).stat().st_size
+        for name in loaded_files
+        if (args.data_dir / name).is_file()
+    ) / BYTES_PER_MB
+
+    df_loading = pd.DataFrame([{
+        "dataset": dataset_name,
+        "service_date": args.date,
+        "stage": "load_gtfs",
+        "input_mb": input_mb,
+        "n_active_trips": len(trips),
+        "n_active_stop_times": len(stop_times),
+        **loading,
+    }])
+
+    loading_file = args.output_file.with_name(f"{args.output_file.stem}_loading.csv")
+    df_loading.to_csv(loading_file, index=False)
+    print(f"Saved loading measurement to: {loading_file.resolve()}")
 
 
 if __name__ == "__main__":

@@ -357,6 +357,12 @@ The stages are `data_preparation` (connections and aggregation, not file
 reading), `graph_construction`, `degree`, `weighted_degree`, `pagerank`,
 `approx_betweenness`, and `exact_betweenness`.
 
+Reading the GTFS files is not one of these stages, because it happens once
+before the workloads are made. It is timed separately and saved next to the
+output file as `<output file name>_loading.csv` (for example
+`scalability_trips_loading.csv`), with time, process memory, and
+size of the files that were read (`input_mb`).
+
 Memory is measured for the whole process, which also holds the loaded dataset,
 and Python often reuses memory it has already been given. For small workloads
 `peak_memory_mb` stays almost flat and `memory_increase_mb` can be close to zero.

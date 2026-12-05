@@ -277,3 +277,10 @@ def test_script_saves_the_results(gtfs_folder, tmp_path):
     assert set(results["workload_size"]) == {0.5, 1.0}
     assert set(results["dataset"]) == {gtfs_folder.name}
     assert results["stage"].nunique() == 7
+
+    loading = pd.read_csv(tmp_path / "results" / "scalability_loading.csv")
+    assert len(loading) == 1
+    assert loading.loc[0, "stage"] == "load_gtfs"
+    assert loading.loc[0, "n_active_trips"] == 5
+    assert loading.loc[0, "input_mb"] > 0
+    assert loading.loc[0, "median_seconds"] > 0
