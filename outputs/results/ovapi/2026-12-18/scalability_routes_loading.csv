@@ -1,0 +1,2 @@
+dataset,service_date,stage,input_mb,n_active_trips,n_active_stop_times,runs,median_seconds,min_seconds,max_seconds,peak_memory_mb,memory_increase_mb
+ovapi,2026-12-18,load_gtfs,1359.6101474761963,123960,2305191,1,25.475178292021155,25.475178292021155,25.475178292021155,2330.546875,2248.78125

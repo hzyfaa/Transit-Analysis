@@ -6,7 +6,7 @@ The project examines published scheduled connections. It does not estimate passe
 
 ## Pipeline overview
 
-The project is organized into stages that transform GTFS schedules into graph inputs, analyze network structure, and evaluate computational performance. This overview will be updated as each stage is implemented.
+The project is organized into stages that transform GTFS schedules into graph inputs, analyze network structure, and evaluate computational performance.
 
 | Stage | Purpose | Status |
 |---|---|---|
@@ -20,7 +20,7 @@ The project is organized into stages that transform GTFS schedules into graph in
 | Scalability benchmarking | Measure runtime and memory usage as schedule workloads and graph sizes increase. | Implemented |
 | Visualization and reporting | Present rankings, maps, connectivity results, and computational performance. | Implemented |
 
-The main command currently prepares graph inputs, constructs the directed graph, and calculates four stop rankings (a fifth, distance-based betweenness, with `--distance-weight`). Use `--skip-analysis` to run data preparation only.
+The main command prepares graph inputs, constructs the directed graph, and calculates four stop rankings (a fifth, distance-based betweenness, with `--distance-weight`). Use `--skip-analysis` to run data preparation only.
 Centrality calculations use NetworkX, with project code preparing inputs and organizing results. Betweenness uses unweighted shortest paths by default (distances are optional, see section 9), and PageRank ignores scheduled frequency. Weighted degree uses the `frequency` edge attribute.
 
 
@@ -87,7 +87,9 @@ Transit-Analysis/
 │       │   ├── connectivity.csv           # Every removal trial
 │       │   ├── connectivity_summary.csv   # Average and spread of the trials
 │       │   ├── scalability_trips.csv      # Scalability results, sampling trips
-│       │   └── scalability_routes.csv     # Scalability results, sampling routes
+│       │   ├── scalability_trips_loading.csv  # GTFS loading time and memory for that run
+│       │   ├── scalability_routes.csv     # Scalability results, sampling routes
+│       │   └── scalability_routes_loading.csv # GTFS loading time and memory for that run
 │       └── ovapi/<date>/                  # OVapi results (same kinds of files)
 ├── .gitignore                             # Files and directories excluded from Git
 ├── .python-version                        # Project Python version
@@ -230,7 +232,7 @@ If `--results-dir` is given without `--output-dir`, the prepared tables are also
 
 Use separate results directories for different datasets. Repeating a run with the same results directory and date replaces the ranking files.
 
-By default, the main command uses exact betweenness. For very large datasets, exact betweenness is too slow, so use `--betweenness-sample-size` to estimate it from a sample of source stops. The sampled scores are printed, compared, and saved as `approx_betweenness` (including `approx_betweenness.csv`), never as `betweenness`, so they cannot be mistaken for exact scores. Sampled-betweenness experiments that compare sample sizes with exact results can be run separately using the command below.
+By default, the main command uses exact betweenness. Its cost grows quickly with graph size (about 40 seconds for Calgary and about 11 minutes for OVapi on the test machine, see section 12), so `--betweenness-sample-size` can estimate it from a sample of source stops instead. The sampled scores are printed, compared, and saved as `approx_betweenness` (including `approx_betweenness.csv`), never as `betweenness`, so they cannot be mistaken for exact scores. Sampled-betweenness experiments that compare sample sizes with exact results can be run separately using the command below.
 
 ## 6. Evaluate approximate betweenness
 
@@ -316,7 +318,8 @@ barely changes the graph (the number of stops changes by only about 6%), so its
 time would be the same for every workload. It is measured in the second command,
 where the graph grows with the workload, and its largest workload is the full
 Calgary graph. Exact betweenness is run once per workload by default, since
-the other stages are repeated but one run of it already takes about a minute.
+the other stages are repeated but one run of it already takes about 40 seconds
+for the full Calgary graph.
 
 * `--select-by trips` keeps a fraction of the trips. This adds schedule
   records without adding many stops or connections, which separates workload
@@ -333,7 +336,9 @@ the other stages are repeated but one run of it already takes about a minute.
   betweenness (default: 100).
 * `--exact-betweenness-max-nodes` skips exact betweenness for larger graphs
   (default: 10000). Use 0 to skip it completely. Exact betweenness is by far
-  the slowest stage (about a minute per run for Calgary).
+  the slowest stage (about 40 seconds per run for Calgary and 12 minutes for
+  OVapi on the test machine). For OVapi, raise the limit with
+  `--exact-betweenness-max-nodes 50000` (section 11).
 * `--max-seconds` and `--max-memory-mb` mark stages that go over a limit in the
   `exceeded_limit` column. Choose them after the pilot run.
 
@@ -408,8 +413,9 @@ These rankings appear in `ranking_comparisons.csv` alongside the other measures
 and can be used in `--measures` for the connectivity experiment and the
 figures. Only one distance can be chosen for each run. The project uses
 `route_distance_km` for Calgary. Shortest paths by distance take longer to
-calculate than shortest paths by connections (exact betweenness took about
-2.7 times as long). Degree, weighted degree, and PageRank do not use distances.
+calculate than shortest paths by connections (on the test machine, exact
+betweenness took 66 seconds by route distance against 40 seconds by
+connections, about 1.6 times as long). Degree, weighted degree, and PageRank do not use distances.
 
 The approximation and scalability experiments still use shortest paths by
 connections only. Many consecutive stops on one road can get the same
@@ -448,9 +454,9 @@ Each measure keeps the same color in every figure.
 
 ## 11. OVapi dataset (Netherlands)
 
-OVapi is a much larger network than Calgary, used as an additional workload
-for scalability. Exact betweenness is too slow for it, so the rankings use
-sampled betweenness (`approx_betweenness`). All OVapi directions are in this
+OVapi is a much larger network than Calgary (about 7 times the stops), used as
+an additional workload for scalability and for checking sampled betweenness
+against exact betweenness on a large graph. All OVapi directions are in this
 section. Run it in stages and check each stage before starting the next. Use
 the `ovapi` folders so the results are kept apart from Calgary.
 
@@ -480,7 +486,17 @@ For example, `stops.txt` must be located at
 This snapshot uses `calendar_dates.txt` without `calendar.txt`.
 The project supports this arrangement.
 
-OVapi is supported by the shared data-preparation and graph-construction functions. Degree, weighted degree, PageRank, and sampled betweenness have also been checked on this snapshot.
+OVapi uses the same data-preparation, graph-construction, ranking, and
+experiment code as Calgary.
+
+Interpreting OVapi results: stops are separate platform-level stop IDs, and the
+graph has no transfer links (`transfers.txt` is not used). The OVapi graph is
+therefore split into regional pieces: its largest strongly connected component
+holds 5,388 of 45,027 stops (12%), against 97.6% for Calgary. Merging platforms
+into their `parent_station` only raises this to 16%. When stops are removed, the
+largest remaining component is often in a different region, so the OVapi
+connectivity results describe these regional pieces rather than one national
+network. Use OVapi mainly for scalability and approximation results.
 
 ### Run the stages
 
@@ -515,46 +531,55 @@ its results will differ from the committed ones.
    uv run --locked python src/main.py --data-dir data/raw/OVAPI_GTFS --date 2026-12-18 --output-dir data/processed/ovapi --skip-analysis
    ```
 
-4. Calculate rankings with sampled betweenness. This also saves the prepared
-   graph tables to `data/processed/ovapi/`:
+4. Calculate the rankings with exact betweenness. This takes about 11 minutes
+   on the test machine and also saves the prepared graph tables to
+   `data/processed/ovapi/`:
 
    ```bash
-   uv run --locked python src/main.py --data-dir data/raw/OVAPI_GTFS --date 2026-12-18 --results-dir outputs/results/ovapi --betweenness-sample-size 100 --betweenness-seed 0
+   uv run --locked python src/main.py --data-dir data/raw/OVAPI_GTFS --date 2026-12-18 --results-dir outputs/results/ovapi
    ```
 
-5. Run the connectivity experiment on the sampled ranking. Name the ranking in
-   `--measures`, since there is no exact `betweenness.csv`. Try `--trials 3`
-   first to see how long it takes:
+5. Compare sampled betweenness with the exact ranking from step 4 (about
+   3 minutes):
 
    ```bash
-   uv run --locked python src/run_connectivity.py --graph-input-dir data/processed/ovapi/2026-12-18 --rankings-dir outputs/results/ovapi/2026-12-18 --output-dir outputs/results/ovapi/2026-12-18 --measures degree weighted_degree approx_betweenness pagerank --removal-percentages 0 1 2 5 10 20 --trials 20 --seed 0
+   uv run --locked python src/run_approximation.py --graph-input-dir data/processed/ovapi/2026-12-18 --exact-ranking outputs/results/ovapi/2026-12-18/betweenness.csv --output-file outputs/results/ovapi/2026-12-18/approximation.csv --sample-sizes 100 500 1000 2000 --seeds 0 1 2 --top-k 50
    ```
 
-6. Run the scalability experiment (exact betweenness is skipped automatically
-   for graphs over 10,000 stops):
+6. Run the connectivity experiment (under a minute). It uses the default
+   measures, including exact betweenness:
+
+   ```bash
+   uv run --locked python src/run_connectivity.py --graph-input-dir data/processed/ovapi/2026-12-18 --rankings-dir outputs/results/ovapi/2026-12-18 --output-dir outputs/results/ovapi/2026-12-18 --removal-percentages 0 1 2 5 10 20 --trials 20 --seed 0
+   ```
+
+7. Run the scalability experiments. Sampling trips takes about 2 minutes.
+   Sampling routes includes exact betweenness at every workload, so the limit
+   is raised above the full graph size, and it takes about 27 minutes:
 
    ```bash
    uv run --locked python src/run_scalability.py --data-dir data/raw/OVAPI_GTFS --date 2026-12-18 --dataset-name ovapi --output-file outputs/results/ovapi/2026-12-18/scalability_trips.csv --select-by trips --runs 3
+   uv run --locked python src/run_scalability.py --data-dir data/raw/OVAPI_GTFS --date 2026-12-18 --dataset-name ovapi --output-file outputs/results/ovapi/2026-12-18/scalability_routes.csv --select-by routes --runs 3 --exact-betweenness-max-nodes 50000
    ```
 
-7. Make the figures. The approximation experiment is not run for OVapi because
-   it needs the exact ranking, and the routes scalability file is not made, so
-   those figures are skipped with a message:
+8. Make the figures:
 
    ```bash
-   uv run --locked python src/run_visualization.py --graph-input-dir data/processed/ovapi/2026-12-18 --results-dir outputs/results/ovapi/2026-12-18 --output-dir outputs/figures/ovapi/2026-12-18 --measures degree weighted_degree approx_betweenness pagerank
+   uv run --locked python src/run_visualization.py --graph-input-dir data/processed/ovapi/2026-12-18 --results-dir outputs/results/ovapi/2026-12-18 --output-dir outputs/figures/ovapi/2026-12-18 --measures degree weighted_degree betweenness pagerank
    ```
 
-Full list of commands for ovapi test duplicated from above:
+All OVapi commands in order (about 45 minutes in total on the test machine,
+most of it exact betweenness):
 
 ```bash
 uv run --locked python src/main.py --data-dir data/raw/OVAPI_GTFS --date 2026-12-18 --skip-analysis
 uv run --locked python src/data_processing/validate_gtfs.py --data-dir data/raw/OVAPI_GTFS
-uv run --locked python src/main.py --data-dir data/raw/OVAPI_GTFS --date 2026-12-18 --output-dir data/processed/ovapi --skip-analysis
-uv run --locked python src/main.py --data-dir data/raw/OVAPI_GTFS --date 2026-12-18 --results-dir outputs/results/ovapi --betweenness-sample-size 100 --betweenness-seed 0
-uv run --locked python src/run_connectivity.py --graph-input-dir data/processed/ovapi/2026-12-18 --rankings-dir outputs/results/ovapi/2026-12-18 --output-dir outputs/results/ovapi/2026-12-18 --measures degree weighted_degree approx_betweenness pagerank --removal-percentages 0 1 2 5 10 20 --trials 20 --seed 0
+uv run --locked python src/main.py --data-dir data/raw/OVAPI_GTFS --date 2026-12-18 --results-dir outputs/results/ovapi
+uv run --locked python src/run_approximation.py --graph-input-dir data/processed/ovapi/2026-12-18 --exact-ranking outputs/results/ovapi/2026-12-18/betweenness.csv --output-file outputs/results/ovapi/2026-12-18/approximation.csv --sample-sizes 100 500 1000 2000 --seeds 0 1 2 --top-k 50
+uv run --locked python src/run_connectivity.py --graph-input-dir data/processed/ovapi/2026-12-18 --rankings-dir outputs/results/ovapi/2026-12-18 --output-dir outputs/results/ovapi/2026-12-18 --removal-percentages 0 1 2 5 10 20 --trials 20 --seed 0
 uv run --locked python src/run_scalability.py --data-dir data/raw/OVAPI_GTFS --date 2026-12-18 --dataset-name ovapi --output-file outputs/results/ovapi/2026-12-18/scalability_trips.csv --select-by trips --runs 3
-uv run --locked python src/run_visualization.py --graph-input-dir data/processed/ovapi/2026-12-18 --results-dir outputs/results/ovapi/2026-12-18 --output-dir outputs/figures/ovapi/2026-12-18 --measures degree weighted_degree approx_betweenness pagerank
+uv run --locked python src/run_scalability.py --data-dir data/raw/OVAPI_GTFS --date 2026-12-18 --dataset-name ovapi --output-file outputs/results/ovapi/2026-12-18/scalability_routes.csv --select-by routes --runs 3 --exact-betweenness-max-nodes 50000
+uv run --locked python src/run_visualization.py --graph-input-dir data/processed/ovapi/2026-12-18 --results-dir outputs/results/ovapi/2026-12-18 --output-dir outputs/figures/ovapi/2026-12-18 --measures degree weighted_degree betweenness pagerank
 ```
 
 ## 12. Run the whole project (Calgary)
@@ -583,4 +608,7 @@ uv run --locked python src/run_visualization.py --graph-input-dir data/processed
 | `run_scalability.py` (routes) | Same for routes, including exact betweenness. | About 3 minutes |
 | `run_visualization.py` | Draws the figures from the saved tables. | About 10 seconds |
 
-All results are saved in `outputs/results/calgary/2026-11-09/` and all figures in `outputs/figures/calgary/2026-11-09/` (see the Structure section for the files). Times depend on the computer. For OVapi, follow section 11 instead.
+All results are saved in `outputs/results/calgary/2026-11-09/` and all figures in `outputs/figures/calgary/2026-11-09/` (see the Structure section for the files).
+Times depend on the computer. The committed results and the times in this
+document were produced on an Apple M1 (8 cores, 8 GB RAM) running macOS 15.7.9,
+Python 3.13.5, and uv 0.13.8. For OVapi, follow section 11 instead.
