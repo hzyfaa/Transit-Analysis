@@ -164,7 +164,6 @@ def main():
     the directed graph, and calculates and compares the stop rankings.
     """
     import argparse
-    import sys
     from datetime import date
 
     parser = argparse.ArgumentParser(
@@ -215,8 +214,7 @@ def main():
              "using straight-line (distance_km) or along-route (route_distance_km) distances.",
     )
 
-    cli_args = ["--date", input("Enter service date (YYYY-MM-DD): ")] if "ipykernel" in sys.modules else None
-    args = parser.parse_args(cli_args)
+    args = parser.parse_args()
 
     # the experiment scripts read the graph tables, so save them whenever results are saved
     if args.output_dir is None and args.results_dir is not None:
