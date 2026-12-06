@@ -19,11 +19,12 @@ def build_nodes (df_stops, cols):
     - df_stops: DataFrame containing stop information.
 
     Returns:
-    - DataFrame with columns: node_id, lat, lon.
+    - DataFrame with columns: node_id, name, lat, lon.
     """
 
-    df_nodes = df_stops[cols].copy()
-    df_nodes.rename(columns={cols[0]: 'node_id', cols[1]: 'name', cols[2]: 'lat', cols[3]: 'lon'}, inplace=True)
+    df_nodes = df_stops[cols].rename(
+        columns={cols[0]: 'node_id', cols[1]: 'name', cols[2]: 'lat', cols[3]: 'lon'}
+    )
 
     return df_nodes
 

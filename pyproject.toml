@@ -1,10 +1,12 @@
 [project]
 name = "transit-analysis"
 version = "0.1.0"
-description = "Add your description here"
+description = "Graph-based analysis of Calgary Transit's scheduled network: stop importance, connectivity, and scalability."
 readme = "README.md"
 authors = [
-    { name = "jaschdev", email = "jasonc2906@gmail.com" }
+    { name = "jaschdev", email = "jasonc2906@gmail.com" },
+    { name = "Huzayfa Abid" },
+    { name = "Harsh Patel" },
 ]
 requires-python = ">=3.13"
 dependencies = [
@@ -15,13 +17,6 @@ dependencies = [
     "psutil>=7.2.2",
     "scipy>=1.18.1",
 ]
-
-#[project.scripts]
-#transit-analysis = "transit_analysis:main"
-
-#[build-system]
-#requires = ["uv_build>=0.13.7,<0.14.0"]
-#build-backend = "uv_build"
 
 [dependency-groups]
 dev = [

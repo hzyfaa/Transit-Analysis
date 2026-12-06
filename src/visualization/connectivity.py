@@ -6,7 +6,6 @@ against the percentage of removed stops.
 """
 
 import matplotlib.pyplot as plt
-import pandas as pd
 
 from visualization.style import apply_style, get_color, get_label, save_figure
 

@@ -1,6 +1,7 @@
+import math
+
 import pandas as pd
 import pytest
-import math
 
 from main import main, run_data_pipeline, run_graph_analysis
 
@@ -68,7 +69,7 @@ def test_pipeline_counts_every_traversal_on_the_selected_date(gtfs_folder):
 
 
 def test_pipeline_uses_the_saturday_service_on_saturday(gtfs_folder):
-    nodes, connections, edges = run_data_pipeline(gtfs_folder, "2026-11-14")
+    nodes, connections, _edges = run_data_pipeline(gtfs_folder, "2026-11-14")
 
     assert sorted(nodes["node_id"]) == ["A", "Z"]
     assert len(connections) == 1
@@ -80,7 +81,7 @@ def test_pipeline_rejects_a_date_without_service(gtfs_folder):
 
 
 def test_graph_analysis_builds_graph_from_pipeline_tables(gtfs_folder):
-    nodes, connections, edges = run_data_pipeline(gtfs_folder, "2026-11-09")
+    nodes, _connections, edges = run_data_pipeline(gtfs_folder, "2026-11-09")
 
     graph, rankings = run_graph_analysis(nodes, edges)
 
@@ -259,7 +260,7 @@ def calendar_dates_only_folder(tmp_path):
 
 
 def test_pipeline_supports_calendar_dates_without_calendar(calendar_dates_only_folder):
-    nodes, connections, edges = run_data_pipeline(
+    nodes, connections, _edges = run_data_pipeline(
         calendar_dates_only_folder, "2026-11-16"
     )
 
@@ -274,9 +275,9 @@ def test_date_without_service_reports_the_range_for_calendar_dates_only(calendar
 
 
 def test_graph_analysis_can_use_sampled_betweenness(gtfs_folder):
-    nodes, connections, edges = run_data_pipeline(gtfs_folder, "2026-11-09")
+    nodes, _connections, edges = run_data_pipeline(gtfs_folder, "2026-11-09")
 
-    graph, rankings = run_graph_analysis(
+    _graph, rankings = run_graph_analysis(
         nodes, edges, betweenness_sample_size=2, betweenness_seed=1
     )
 
@@ -376,7 +377,7 @@ def distance_folder(tmp_path):
 
 
 def test_pipeline_adds_straight_line_and_route_distances(distance_folder):
-    nodes, connections, edges = run_data_pipeline(distance_folder, "2026-11-09")
+    _nodes, _connections, edges = run_data_pipeline(distance_folder, "2026-11-09")
 
     assert list(edges.columns) == [
         "from_stop_id",
@@ -391,7 +392,7 @@ def test_pipeline_adds_straight_line_and_route_distances(distance_folder):
 
 
 def test_pipeline_has_only_straight_line_distances_without_shape_distances(gtfs_folder):
-    nodes, connections, edges = run_data_pipeline(gtfs_folder, "2026-11-09")
+    _nodes, _connections, edges = run_data_pipeline(gtfs_folder, "2026-11-09")
 
     assert "distance_km" in edges.columns
     assert "route_distance_km" not in edges.columns
@@ -402,7 +403,7 @@ def test_pipeline_skips_route_distances_in_the_wrong_units(distance_folder, caps
     stop_times["shape_dist_traveled"] *= 1000
     stop_times.to_csv(distance_folder / "stop_times.txt", index=False)
 
-    nodes, connections, edges = run_data_pipeline(distance_folder, "2026-11-09")
+    _nodes, _connections, edges = run_data_pipeline(distance_folder, "2026-11-09")
 
     assert "route_distance_km" not in edges.columns
     assert "Route distances skipped" in capsys.readouterr().out
@@ -417,7 +418,7 @@ def test_pipeline_skips_route_distances_in_the_wrong_units(distance_folder, caps
 )
 def test_graph_analysis_can_add_distance_betweenness(
         distance_folder, distance_weight, expected_measure):
-    nodes, connections, edges = run_data_pipeline(distance_folder, "2026-11-09")
+    nodes, _connections, edges = run_data_pipeline(distance_folder, "2026-11-09")
 
     graph, rankings = run_graph_analysis(
         nodes, edges, distance_weight=distance_weight
@@ -432,9 +433,9 @@ def test_graph_analysis_can_add_distance_betweenness(
 
 
 def test_sampled_distance_betweenness_uses_its_own_name(distance_folder):
-    nodes, connections, edges = run_data_pipeline(distance_folder, "2026-11-09")
+    nodes, _connections, edges = run_data_pipeline(distance_folder, "2026-11-09")
 
-    graph, rankings = run_graph_analysis(
+    _graph, rankings = run_graph_analysis(
         nodes,
         edges,
         betweenness_sample_size=3,

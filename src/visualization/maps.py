@@ -10,7 +10,6 @@ import math
 import matplotlib.pyplot as plt
 import networkx as nx
 import numpy as np
-import pandas as pd
 from matplotlib.colors import LinearSegmentedColormap
 from matplotlib.lines import Line2D
 
@@ -170,7 +169,7 @@ def plot_removal_maps(graph, rankings, nodes, measures, fraction=0.05, seed=0, o
     apply_style()
 
     n_stops = graph.number_of_nodes()
-    n_removed = int(round(fraction * n_stops))
+    n_removed = round(fraction * n_stops)
     original_size = len(_largest_scc_after_removal(graph, []))
 
     # each panel is a title plus the stops that were removed

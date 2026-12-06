@@ -8,6 +8,7 @@ importance of each stop.
 import networkx as nx
 import pandas as pd
 
+
 def calculate_pagerank(graph, alpha=0.85, max_iter=100, tolerance=1e-6):
     """
     Inputs:
