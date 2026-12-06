@@ -23,6 +23,57 @@ The project is organized into stages that transform GTFS schedules into graph in
 The main command prepares graph inputs, constructs the directed graph, and calculates four stop rankings (a fifth, distance-based betweenness, with `--distance-weight`). Use `--skip-analysis` to run data preparation only.
 Centrality calculations use NetworkX, with project code preparing inputs and organizing results. Betweenness uses unweighted shortest paths by default (distances are optional, see section 9), and PageRank ignores scheduled frequency. Weighted degree uses the `frequency` edge attribute.
 
+## Requirements
+
+- Python 3.13, selected automatically through `.python-version`.
+- [uv](https://docs.astral.sh/uv/) (tested with 0.13.8). `uv sync --locked` installs the exact versions recorded in `uv.lock`:
+
+| Package | Version | Used for |
+|---|---|---|
+| pandas | 3.1.1 | Reading GTFS tables, joining, grouping, and saving CSV files |
+| NumPy | 2.5.4 | Distance calculations and reproducible random sampling |
+| NetworkX | 3.7 | Directed graph, betweenness, PageRank, and strongly connected components |
+| SciPy | 1.18.1 | Kendall's tau-b |
+| Matplotlib | 3.11.2 | Figures and maps |
+| psutil | 7.2.2 | Process memory during benchmarks |
+| pytest | 9.2.0 | Tests (development only) |
+| Ruff | 0.17.4 | Code checks with its default rules (development only) |
+
+`tracemalloc` and `time.perf_counter` come from the Python standard library.
+
+## Library use
+
+The graph algorithms come from NetworkX and SciPy. Everything around them was written by the group.
+
+| Part | Developed by the group | From libraries |
+|---|---|---|
+| Loading and validation | Loading GTFS tables with stop and trip IDs kept as text. Checks of required files, fields, references between tables, and schedule values (`validate_gtfs.py`). | pandas reads the files |
+| Service-date selection | Active services from `calendar.txt` weekdays and date ranges, plus `calendar_dates.txt` additions and removals. Trip selection on specified date. | None |
+| Graph inputs | Consecutive-stop connections ordered by `stop_sequence`, aggregated into scheduled frequency and route count. Straight-line and along-route distances. | pandas grouping, NumPy arithmetic |
+| Graph construction | Building the directed graph and its node and edge attributes from the prepared tables. | NetworkX `DiGraph` |
+| Rankings | Score tables, ordering with stop-ID tie-breaks, separate naming of sampled and exact betweenness, checks ensuring every connection has a distance. | NetworkX degree methods, `betweenness_centrality` (exact, and sampled with `k` source stops), `pagerank` |
+| Ranking comparison | Aligning two rankings by stop, top-k selection with tie-breaks, top-k overlap. | SciPy `kendalltau` (tau-b) |
+| Experiments | Approximation (sample sizes and seeds against exact), connectivity (targeted and seeded random removals, share of the largest strongly connected component kept), scalability (nested trip and route workloads, a benchmark per stage). | NetworkX `strongly_connected_components` |
+| Benchmarking | Repeated timing, a background thread that samples process memory, a separate `tracemalloc` run, separate timing of GTFS loading. | psutil, `tracemalloc`, `time.perf_counter` |
+| Figures | All charts and maps. | Matplotlib |
+| Tests | 199 pytest tests across 13 files. | pytest |
+
+## Experimental configuration
+
+The committed results in `outputs/` were produced with these settings. The commands in sections 5–12 reproduce them.
+
+| Setting | Calgary | OVapi |
+|---|---|---|
+| Dataset | Committed snapshot in `data/raw/CT_GTFS/` | Feed version 9730 (`NL-20261129.gtfs.zip`, section 11) |
+| Service date | 2026-11-09 (Monday) | 2026-12-18 (Friday) |
+| Graph for that date | 6,205 stops, 7,597 directed connections | 45,027 stops, 53,363 directed connections |
+| Rankings | Degree, weighted degree, exact betweenness, route-distance betweenness, PageRank | Degree, weighted degree, exact betweenness, PageRank |
+| PageRank | Damping 0.85, unweighted, tolerance 1e-6, at most 100 iterations | Same |
+| Ranking comparison | Kendall's tau-b over all stops, top-k overlap with k = 50 | Same |
+| Approximation | 50, 100, 250, 500 sampled source stops, seeds: 0, 1, 2 | 100, 500, 1,000, 2,000 sampled source stops, seeds: 0, 1, 2 |
+| Connectivity | Remove 0, 1, 2, 5, 10, 20% of stops, 20 random trials from seed 0 | Same |
+| Scalability | 10, 25, 50, 75, 100% of trips and of routes (seed 0), 3 runs per stage, sampled betweenness with 100 source stops, exact betweenness once per workload in the routes run | Same, the routes run raises the exact-betweenness limit to 50,000 stops |
+| Machine | Apple M1 (8 cores, 8 GB RAM), macOS 15.7.9, Python 3.13.5, uv 0.13.8 | Same |
 
 ## Structure
 
