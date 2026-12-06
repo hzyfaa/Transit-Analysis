@@ -154,7 +154,7 @@ def simulate_stop_removals(graph,
                 removal_order = removal_orders[method]
 
             for fraction in removal_fractions:
-                stops_removed = int(round(fraction * n_stops))
+                stops_removed = round(fraction * n_stops)
                 removed = removal_order[:stops_removed]
 
                 remaining = graph.subgraph(set(graph.nodes) - set(removed))

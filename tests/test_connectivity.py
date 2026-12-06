@@ -94,7 +94,7 @@ def test_random_removal_records_trials_and_seeds(hub_graph, hub_rankings):
 
 
 def test_same_seed_gives_the_same_random_removals(hub_graph, hub_rankings):
-    settings = dict(removal_fractions=[0.2, 0.5], methods=["random"], trials=5, seed=3)
+    settings = {"removal_fractions": [0.2, 0.5], "methods": ["random"], "trials": 5, "seed": 3}
 
     first = simulate_stop_removals(hub_graph, hub_rankings, **settings)
     second = simulate_stop_removals(hub_graph, hub_rankings, **settings)

@@ -4,10 +4,11 @@ Compares stop rankings produced by different algorithms.
 Calculates Kendall's tau-b and top-k overlap to measure
 agreement between rankings.
 """
+from itertools import combinations
+
 import numpy as np
 import pandas as pd
 from scipy.stats import kendalltau
-from itertools import combinations
 
 
 def _prepare_scores(df_ranking, score_column):
@@ -110,7 +111,8 @@ def calculate_top_k_overlap(df_ranking_1,
         an integer between 1 and the number of stops.
     """
     if isinstance(k, bool) or not isinstance(k, (int, np.integer)):
-        raise ValueError("k must be an integer between 1 and the number of stops.")
+        # ValueError (not TypeError) because tests promise it for any invalid k
+        raise ValueError("k must be an integer between 1 and the number of stops.")  # noqa: TRY004
 
     scores_1 = _prepare_scores(df_ranking_1, score_column_1)
     scores_2 = _prepare_scores(df_ranking_2, score_column_2)

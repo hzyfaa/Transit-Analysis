@@ -1,30 +1,31 @@
 """
-Coordinates the project pipeline and experiments.
+Entry point for data preparation, graph construction, and stop rankings.
 
-Loads processed datasets, builds the graph, runs algorithms,
-executes experiments, and saves the resulting outputs.
+Selects the trips active on one service date, prepares the graph tables,
+builds the directed graph, and calculates and compares the stop rankings.
+The experiments and figures are run by the separate run_*.py scripts.
 """
 
 from pathlib import Path
 
-from data_processing.load_gtfs import DATA_DIR, load_gtfs_file
-from data_processing.service_calendar import (
-    get_active_service_ids,
-    filter_active_trips,
-    get_service_date_range,
-)
+from algorithms.betweenness import calculate_approx_betweenness, calculate_betweenness
+from algorithms.degree import calculate_degree, calculate_weighted_degree
+from algorithms.pagerank import calculate_pagerank
 from data_processing.build_connections import (
-    build_nodes,
-    build_trip_connections,
-    aggregate_connections,
     add_connection_distances,
     add_route_distances,
+    aggregate_connections,
+    build_nodes,
+    build_trip_connections,
 )
-from graph.build_graph import build_transit_graph
-from algorithms.degree import calculate_degree, calculate_weighted_degree
-from algorithms.betweenness import calculate_betweenness, calculate_approx_betweenness
-from algorithms.pagerank import calculate_pagerank
+from data_processing.load_gtfs import DATA_DIR, load_gtfs_file
+from data_processing.service_calendar import (
+    filter_active_trips,
+    get_active_service_ids,
+    get_service_date_range,
+)
 from evaluation.ranking_comparison import compare_all_rankings
+from graph.build_graph import build_transit_graph
 
 RANKING_SCORE_COLUMNS = {
     "degree": "total_degree",
@@ -157,25 +158,10 @@ def run_graph_analysis(df_nodes, df_aggregated_edges, betweenness_sample_size=No
     return graph, rankings
 
 
-def run_experiments(graph, rankings):
-    """
-    Inputs:
-        graph: NetworkX directed transit graph.
-        rankings: Dictionary containing the centrality rankings.
-
-    Returns:
-        experiment_results: Dictionary containing connectivity, approximation,
-        and benchmarking results.
-    """
-
-
 def main():
     """
-    Runs the complete transit network processing, analysis, experiments, and
-    visualization pipeline.
-
-    Currently, it runs data preparation, optionally saves graph input
-    tables, builds the directed graph, and calculates the stop rankings.
+    Runs data preparation, optionally saves the graph input tables, builds
+    the directed graph, and calculates and compares the stop rankings.
     """
     import argparse
     import sys

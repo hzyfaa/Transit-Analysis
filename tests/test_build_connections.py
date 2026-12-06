@@ -2,12 +2,13 @@ import pandas as pd
 import pytest
 
 from data_processing.build_connections import (
-    build_nodes,
-    build_trip_connections,
-    aggregate_connections,
     add_connection_distances,
     add_route_distances,
+    aggregate_connections,
+    build_nodes,
+    build_trip_connections,
 )
+
 
 def test_orders_stops_filters_trips_and_preserves_inputs():
     stop_times = pd.DataFrame({

@@ -1,10 +1,9 @@
 
-import pandas as pd
 import pytest
 
 from data_processing.load_gtfs import (
-    load_gtfs_file,
     load_gtfs_dataset,
+    load_gtfs_file,
 )
 
 

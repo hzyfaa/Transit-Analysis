@@ -2,9 +2,10 @@ import pandas as pd
 import pytest
 
 from data_processing.service_calendar import (
-    get_active_service_ids,
     filter_active_trips,
+    get_active_service_ids,
 )
+
 
 @pytest.fixture
 def monday_calendar():

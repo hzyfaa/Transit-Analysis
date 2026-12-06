@@ -6,8 +6,10 @@ Uses calendar.txt and calendar_dates.txt to account
 for regular schedules and service exceptions.
 """
 
-import pandas as pd
 from datetime import date
+
+import pandas as pd
+
 
 def get_active_service_ids(df_calendar, df_calendar_dates, service_date):
     """
@@ -111,6 +113,7 @@ def get_service_date_range(df_calendar, df_calendar_dates):
 if __name__ == "__main__":
     import argparse
     from pathlib import Path
+
     from load_gtfs import DATA_DIR, load_gtfs_file
 
     parser = argparse.ArgumentParser(

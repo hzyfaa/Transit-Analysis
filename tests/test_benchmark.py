@@ -9,7 +9,7 @@ def add(a, b=0):
 
 
 def test_returns_the_result_of_the_function():
-    result, performance = measure_performance(add, 2, b=3)
+    result, _performance = measure_performance(add, 2, b=3)
 
     assert result == 5
 

@@ -1,14 +1,16 @@
 import pandas as pd
 import pytest
 
-from data_processing.validate_gtfs import (validate_required_columns,
-                                           validate_required_values,
-                                           validate_unique_keys,
-                                           validate_data,
-                                           check_foreign_key,
-                                           validate_service_references,
-                                           validate_schedule_values,
-                                           validate_gtfs_dataset,)
+from data_processing.validate_gtfs import (
+    check_foreign_key,
+    validate_data,
+    validate_gtfs_dataset,
+    validate_required_columns,
+    validate_required_values,
+    validate_schedule_values,
+    validate_service_references,
+    validate_unique_keys,
+)
 
 """validate required columns"""
 def test_accepts_required_columns():

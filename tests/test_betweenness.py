@@ -3,8 +3,8 @@ import pandas as pd
 import pytest
 
 from algorithms.betweenness import (
-    calculate_betweenness,
     calculate_approx_betweenness,
+    calculate_betweenness,
 )
 
 

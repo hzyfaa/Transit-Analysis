@@ -7,6 +7,7 @@ scheduled connection frequencies.
 
 import pandas as pd
 
+
 def calculate_degree(graph):
     """
     Inputs:

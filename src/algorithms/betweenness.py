@@ -12,6 +12,7 @@ instead. Scheduled frequencies are not used.
 import networkx as nx
 import pandas as pd
 
+
 def _check_weight(graph, weight):
     # NetworkX treats a missing weight as 1, so check every edge has one
     if weight is None:

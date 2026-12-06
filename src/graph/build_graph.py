@@ -13,6 +13,7 @@ from data_processing.validate_gtfs import (
     validate_unique_keys,
 )
 
+
 def _validate_positive_integer(value, column_name):
     """Convert a value to an integer after validating it."""
 

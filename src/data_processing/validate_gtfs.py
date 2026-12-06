@@ -7,7 +7,6 @@ duplicate records, and stop sequence consistency.
 """
 import pandas as pd
 
-
 # Required columns and unique keys for the GTFS tables used by the project
 TABLE_SCHEMAS = {
     "routes": {
